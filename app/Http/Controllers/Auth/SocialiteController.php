@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\User as SocialiteUser;
 
 class SocialiteController extends Controller
 {
@@ -71,6 +72,14 @@ class SocialiteController extends Controller
             Auth::login($user, $remember);
 
             return redirect()->intended(route('dashboard', absolute: false));
+        }
+
+        // Para unir con una cuenta por email o crear una nueva (ya confirmada),
+        // Google tiene que haber confirmado que ese correo es de esta persona.
+        if (! $this->googleConfirmedEmail($googleUser)) {
+            return redirect()->route('login')->withErrors([
+                'email' => __('auth.google.unverified_email'),
+            ]);
         }
 
         // Si no se encuentra por google_id, buscamos por correo electrónico
@@ -166,6 +175,15 @@ class SocialiteController extends Controller
         ]);
 
         return back()->with('status', 'google-unlinked');
+    }
+
+    /**
+     * Google publica `email_verified` en su userinfo; sin él (o en false) el
+     * correo no está demostrado.
+     */
+    private function googleConfirmedEmail(SocialiteUser $googleUser): bool
+    {
+        return ($googleUser->user['email_verified'] ?? false) === true;
     }
 
     /**

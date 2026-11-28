@@ -30,6 +30,8 @@ class UserFactory extends Factory
             'username' => preg_replace('/[^a-zA-Z0-9_]/', '_', fake()->unique()->userName()),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
+            'terms_accepted_at' => now(),
+            'privacy_version_accepted' => config('vout.legal.current_privacy_version'),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
             'two_factor_secret' => null,
@@ -57,6 +59,18 @@ class UserFactory extends Factory
             'two_factor_secret' => encrypt('secret'),
             'two_factor_recovery_codes' => encrypt(json_encode(['recovery-code-1'])),
             'two_factor_confirmed_at' => now(),
+        ]);
+    }
+
+    /**
+     * Estado: cuenta que aún no ha aceptado términos y privacidad (primera
+     * entrada con Google, antes de `/auth/google/complete`).
+     */
+    public function withoutConsent(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'terms_accepted_at' => null,
+            'privacy_version_accepted' => null,
         ]);
     }
 

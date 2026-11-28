@@ -9,7 +9,7 @@ use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as SocialiteUser;
 
-function mockGoogleUser(array $overrides = []): SocialiteUser
+function mockGoogleUser(array $overrides = [], bool $emailVerified = true): SocialiteUser
 {
     $defaults = [
         'getId' => 'google-12345',
@@ -23,6 +23,7 @@ function mockGoogleUser(array $overrides = []): SocialiteUser
     foreach (array_merge($defaults, $overrides) as $method => $value) {
         $abstractUser->shouldReceive($method)->andReturn($value);
     }
+    $abstractUser->user = ['email_verified' => $emailVerified];
 
     $provider = Mockery::mock(GoogleProvider::class);
     $provider->shouldReceive('user')->andReturn($abstractUser);
@@ -329,4 +330,35 @@ it('linking google to a confirmed account keeps its password', function () {
     $user->refresh();
     expect(Hash::check('owner-password', $user->password))->toBeTrue()
         ->and($user->email_verified_at->equalTo($verifiedAt))->toBeTrue();
+});
+
+it('does not create an account when google has not confirmed the email', function () {
+    mockGoogleUser(['getEmail' => 'unconfirmed@example.com'], emailVerified: false);
+
+    $this->get('/auth/google/callback')
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors('email');
+
+    $this->assertGuest();
+    expect(User::where('email', 'unconfirmed@example.com')->exists())->toBeFalse();
+});
+
+it('does not link an existing account when google has not confirmed the email', function () {
+    $user = User::factory()->unverified()->create(['email' => 'test@google.com', 'google_id' => null]);
+    mockGoogleUser(emailVerified: false);
+
+    $this->get('/auth/google/callback')->assertRedirect(route('login'));
+
+    $this->assertGuest();
+    expect($user->fresh()->google_id)->toBeNull()
+        ->and($user->fresh()->hasVerifiedEmail())->toBeFalse();
+});
+
+it('still logs in an already linked account', function () {
+    $user = User::factory()->create(['google_id' => 'google-12345']);
+    mockGoogleUser(['getAvatar' => null], emailVerified: false);
+
+    $this->get('/auth/google/callback')->assertRedirect(route('dashboard', absolute: false));
+
+    $this->assertAuthenticatedAs($user);
 });
