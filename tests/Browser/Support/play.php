@@ -14,6 +14,7 @@ use App\Models\UserSetting;
 use Illuminate\Support\Facades\Route;
 use Pest\Browser\Api\PendingAwaitablePage;
 use Pest\Browser\Api\Webpage;
+use Pest\Browser\Execution;
 use Pest\Browser\ServerManager;
 
 /**
@@ -394,7 +395,9 @@ function waitUntil(callable $check, int $timeoutMs = 10000): bool
             return true;
         }
 
-        usleep(100_000);
+        // Sin bloquear: el servidor de test corre en este mismo proceso y tiene
+        // que poder atender la petición que se está esperando.
+        Execution::instance()->wait(0.1);
     }
 
     return (bool) $check();

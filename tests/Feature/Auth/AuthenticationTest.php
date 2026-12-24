@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 
@@ -73,12 +74,29 @@ test('users can logout', function () {
 test('users are rate limited', function () {
     $user = User::factory()->create();
 
-    RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
+    foreach (range(1, 5) as $attempt) {
+        $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ])->assertSessionHasErrors('email');
+    }
 
-    $response = $this->post(route('login.store'), [
+    $this->post(route('login.store'), [
         'email' => $user->email,
         'password' => 'wrong-password',
-    ]);
+    ])->assertTooManyRequests();
+});
 
-    $response->assertTooManyRequests();
+// GHSA-j2hx-42rj-gx4f: MariaDB ignora caracteres invisibles al buscar el
+// correo. Si el límite cuenta por el texto escrito, cada variante de la misma
+// cuenta da cinco intentos más. SQLite no los ignora, así que aquí se
+// comprueba la clave: tiene que ser la cuenta encontrada.
+test('el límite de login cuenta por cuenta y no por el texto escrito', function () {
+    $user = User::factory()->create();
+
+    $request = Request::create(route('login.store'), 'POST', ['email' => $user->email]);
+    $limit = RateLimiter::limiter('login')($request);
+
+    expect($limit->key)->toBe("user:{$user->id}|127.0.0.1")
+        ->and($limit->maxAttempts)->toBe(5);
 });

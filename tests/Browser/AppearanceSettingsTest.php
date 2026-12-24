@@ -4,6 +4,7 @@ use App\Enums\FacialControlUsage;
 use App\Models\GestureConfig;
 use App\Models\User;
 use App\Models\UserSetting;
+use Pest\Browser\Execution;
 
 // -----------------------------------------------------------------------
 // Ajustes → Apariencia en el navegador: el perfil de uso del control
@@ -24,7 +25,7 @@ function waitForSavedUsage(User $user, FacialControlUsage $usage, int $timeoutMs
             return true;
         }
 
-        usleep(100_000);
+        Execution::instance()->wait(0.1);
     }
 
     return false;
@@ -49,7 +50,7 @@ test('elegir "juego con la cámara" se guarda solo y ofrece el encendido automá
 
     $deadline = microtime(true) + 10;
     while (microtime(true) < $deadline && ! $user->settings()->first()->camera_autostart) {
-        usleep(100_000);
+        Execution::instance()->wait(0.1);
     }
 
     expect($user->settings()->first()->camera_autostart)->toBeTrue();

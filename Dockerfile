@@ -1,12 +1,13 @@
 # Imagen de producción de Vout: nginx + PHP-FPM + worker de colas (s6-overlay).
 # Construye desde el repositorio sin nada del host: ni .env, ni vendor, ni node_modules.
 
-FROM serversideup/php:8.5.13-fpm-nginx-alpine-v5.2.0 AS base
+FROM serversideup/php:8.5.14-fpm-nginx-alpine-v5.2.9 AS base
 
 # Si una caché o un mirror sirve una versión vieja, el build falla aquí en vez
-# de publicar un PHP vulnerable. 8.5.13 corrige las RCE de noviembre de 2026
+# de publicar un PHP vulnerable. 8.5.14 es la versión de seguridad del 17 de
+# diciembre de 2026; la 8.5.13 corrigió las RCE de noviembre de 2026
 # (CVE-2026-129474, -129496, -129481, -126714), las de PHP-FPM y CVE-2026-115560.
-ARG PHP_VERSION_MINIMA=8.5.13
+ARG PHP_VERSION_MINIMA=8.5.14
 RUN php -r 'exit(version_compare(PHP_VERSION, getenv("PHP_VERSION_MINIMA"), ">=") ? 0 : 1);' || { echo "PHP $(php -r 'echo PHP_VERSION;') es anterior a ${PHP_VERSION_MINIMA}" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
