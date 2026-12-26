@@ -13,6 +13,9 @@ use Illuminate\Contracts\Validation\ValidationRule;
  *   - `http://` solo en entorno `local` o cuando `vout.allow_insecure_urls`
  *     está forzado a `true`.
  *
+ * Sin usuario ni comodines: se compara tal cual, así que un `*` no
+ * autorizaría a ningún subdominio.
+ *
  * Refleja la semántica de `Origin` de la Web (RFC 6454): exactamente
  * scheme + host + puerto opcional, nada más. Lo que `RegisteredApp`
  * persiste en `allowed_origins` y compara después contra `event.origin`
@@ -28,7 +31,7 @@ class PortableOrigin implements ValidationRule
             return;
         }
 
-        if (! preg_match('~^https?://[^\s/?#]+$~', $value)) {
+        if (! preg_match('~^https?://[^\s/?#@*]+$~', $value)) {
             $fail(__('validation.custom.origin'));
 
             return;

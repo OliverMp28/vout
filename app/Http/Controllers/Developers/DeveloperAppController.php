@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Developers\IssueDeveloperAppCredentialsRequest;
 use App\Http\Requests\Developers\StoreDeveloperAppRequest;
 use App\Http\Requests\Developers\UpdateDeveloperAppRequest;
+use App\Models\Game;
 use App\Models\RegisteredApp;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
@@ -43,7 +44,7 @@ class DeveloperAppController extends Controller
 
         $apps = $request->user()->registeredApps()
             ->orderByDesc('created_at')
-            ->get(['id', 'name', 'slug', 'app_url', 'is_active', 'requires_auth', 'oauth_client_id', 'updated_at']);
+            ->get(['id', 'name', 'slug', 'app_url', 'is_active', 'requires_auth', 'is_first_party', 'oauth_client_id', 'suspended_at', 'updated_at']);
 
         return Inertia::render('developers/dashboard/index', [
             'apps' => $apps,
@@ -120,12 +121,15 @@ class DeveloperAppController extends Controller
         $client = $this->loadClient($app);
 
         return Inertia::render('developers/dashboard/show', [
-            'app' => $app->only([
-                'id', 'name', 'slug', 'app_url', 'allowed_origins',
-                'is_active', 'requires_auth', 'is_first_party',
-                'oauth_client_id', 'suspended_at', 'suspension_reason',
-                'created_at', 'updated_at',
-            ]),
+            'app' => [
+                ...$app->only([
+                    'id', 'name', 'slug', 'app_url', 'allowed_origins',
+                    'is_active', 'requires_auth', 'is_first_party',
+                    'oauth_client_id', 'suspended_at', 'suspension_reason',
+                    'created_at', 'updated_at',
+                ]),
+                'games_count' => Game::query()->where('registered_app_id', $app->id)->count(),
+            ],
             'client' => $client ? [
                 'id' => $client->id,
                 'name' => $client->name,
@@ -192,7 +196,8 @@ class DeveloperAppController extends Controller
      * Emite unas credenciales OAuth nuevas para una app cuyo client fue
      * revocado (ruta típica: tras una suspensión admin que eliminó el
      * client original). Crea un nuevo `oauth_clients` y lo vincula a la
-     * app. Devuelve el secreto en claro una sola vez vía flash.
+     * app. Devuelve el secreto en claro una sola vez vía flash (un cliente
+     * público no tiene secreto).
      *
      * Precondiciones:
      *   - La app debe ser "con IdP" (`requires_auth = true`).
@@ -212,7 +217,7 @@ class DeveloperAppController extends Controller
 
         $data = $request->validated();
 
-        $plainSecret = DB::transaction(function () use ($app, $data, $clientRepo): string {
+        $plainSecret = DB::transaction(function () use ($app, $data, $clientRepo): ?string {
             $client = $clientRepo->createAuthorizationCodeGrantClient(
                 name: $app->name,
                 redirectUris: $data['redirect_uris'],
@@ -222,11 +227,14 @@ class DeveloperAppController extends Controller
 
             $app->update(['oauth_client_id' => $client->id]);
 
-            return (string) $client->plainSecret;
+            return $client->plainSecret;
         });
 
-        return to_route('developers.apps.show', $app)
-            ->with('created_client_secret', $plainSecret);
+        $redirect = to_route('developers.apps.show', $app);
+
+        return $plainSecret !== null
+            ? $redirect->with('created_client_secret', $plainSecret)
+            : $redirect->with('status', 'developers.apps.credentials.issued');
     }
 
     /**

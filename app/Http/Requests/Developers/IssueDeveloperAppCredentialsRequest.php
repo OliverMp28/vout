@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Developers;
 
+use App\Http\Requests\Developers\Concerns\NormalizesTypedUrls;
 use App\Models\RegisteredApp;
 use App\Rules\PortableUrl;
+use App\Support\TypedUrl;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -18,9 +20,16 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class IssueDeveloperAppCredentialsRequest extends FormRequest
 {
+    use NormalizesTypedUrls;
+
     public function authorize(): bool
     {
         return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeTypedUrls(urls: ['redirect_uris']);
     }
 
     /**
@@ -58,12 +67,7 @@ class IssueDeveloperAppCredentialsRequest extends FormRequest
             $app = $this->route('app');
             $origins = $app?->allowed_origins ?? [];
 
-            $match = collect($origins)
-                ->filter(fn ($origin): bool => is_string($origin) && $origin !== '')
-                ->contains(fn (string $origin): bool => str_starts_with($value, rtrim($origin, '/').'/')
-                    || $value === rtrim($origin, '/'));
-
-            if (! $match) {
+            if (! TypedUrl::within($value, $origins)) {
                 $fail(__('validation.custom.redirect_uri_not_in_origins'));
             }
         };

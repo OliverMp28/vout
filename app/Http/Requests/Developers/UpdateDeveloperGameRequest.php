@@ -4,11 +4,13 @@ namespace App\Http\Requests\Developers;
 
 use App\Enums\AccountRequirement;
 use App\Enums\FacialControlSupport;
+use App\Http\Requests\Developers\Concerns\NormalizesTypedUrls;
 use App\Models\Category;
 use App\Models\Developer;
 use App\Models\Game;
 use App\Models\RegisteredApp;
 use App\Rules\PortableUrl;
+use App\Support\TypedUrl;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -18,15 +20,22 @@ use Illuminate\Validation\Rule;
  * Validación del formulario de edición de un juego enviado al catálogo.
  *
  * Variante `sometimes` de StoreDeveloperGameRequest: permite actualizaciones
- * parciales desde el dashboard cuando un juego está en estado editable
- * (`draft`, `pending_review`, `rejected`). El `slug` es inmutable tras la
- * creación para no romper URLs públicas del catálogo.
+ * parciales desde el dashboard en cualquier estado del juego (ver
+ * `GamePolicy::update()`). El `slug` es inmutable tras la creación para no
+ * romper URLs públicas del catálogo.
  */
 class UpdateDeveloperGameRequest extends FormRequest
 {
+    use NormalizesTypedUrls;
+
     public function authorize(): bool
     {
         return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeTypedUrls(urls: ['embed_url', 'cover_image', 'repo_url']);
     }
 
     /**
@@ -73,7 +82,8 @@ class UpdateDeveloperGameRequest extends FormRequest
             'account_requirement' => ['sometimes', 'required', Rule::enum(AccountRequirement::class)],
 
             'cover_image' => ['sometimes', 'nullable', 'string', new PortableUrl, 'max:500'],
-            'release_date' => ['sometimes', 'nullable', 'date', 'before_or_equal:today'],
+            // `tomorrow` y no `today`: el servidor va en UTC y al este ya es otro día.
+            'release_date' => ['sometimes', 'nullable', 'date', 'before_or_equal:tomorrow'],
             'repo_url' => ['sometimes', 'nullable', 'string', new PortableUrl, 'max:500'],
 
             'category_ids' => ['sometimes', 'required', 'array', 'min:1', 'max:5'],
@@ -92,6 +102,11 @@ class UpdateDeveloperGameRequest extends FormRequest
         ];
     }
 
+    /**
+     * Regla: la app debe ser del usuario y estar activa. La que ya tiene el
+     * juego vale aunque el dev la haya pausado: si no, no se podría cambiar
+     * nada del juego sin reactivarla antes. Suspendida por un admin, no.
+     */
     private function ownedActiveApp(): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail): void {
@@ -110,7 +125,12 @@ class UpdateDeveloperGameRequest extends FormRequest
                 return;
             }
 
-            if (! $app->is_active) {
+            /** @var Game $game */
+            $game = $this->route('game');
+
+            $isOwnPausedApp = $app->id === $game->registered_app_id && ! $app->isSuspended();
+
+            if (! $app->is_active && ! $isOwnPausedApp) {
                 $fail(__('validation.custom.registered_app_inactive'));
             }
         };
@@ -148,14 +168,7 @@ class UpdateDeveloperGameRequest extends FormRequest
                 return;
             }
 
-            $origins = $app->allowed_origins ?? [];
-
-            $match = collect($origins)
-                ->filter(fn ($origin): bool => is_string($origin) && $origin !== '')
-                ->contains(fn (string $origin): bool => str_starts_with($value, rtrim($origin, '/').'/')
-                    || $value === rtrim($origin, '/'));
-
-            if (! $match) {
+            if (! TypedUrl::within($value, $app->allowed_origins ?? [])) {
                 $fail(__('validation.custom.embed_url_not_in_allowed_origins'));
             }
         };

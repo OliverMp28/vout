@@ -99,7 +99,13 @@ export function SecretRevealDialog({
                 }
             }}
         >
-            <DialogContent className="sm:max-w-xl">
+            {/* Un clic fuera o un Esc sin querer perderían el secreto para
+                siempre: solo se cierra con sus botones. */}
+            <DialogContent
+                className="sm:max-w-xl"
+                onInteractOutside={(event) => event.preventDefault()}
+                onEscapeKeyDown={(event) => event.preventDefault()}
+            >
                 <DialogHeader>
                     <DialogTitle>{t('developers.secret.title')}</DialogTitle>
                     <DialogDescription>
@@ -187,7 +193,7 @@ function CredentialRow({
                     type="button"
                     variant="secondary"
                     onClick={onCopy}
-                    aria-label={copied ? copiedHint : hint}
+                    aria-label={copied ? copiedHint : `${hint} ${label}`}
                 >
                     {copied ? (
                         <>

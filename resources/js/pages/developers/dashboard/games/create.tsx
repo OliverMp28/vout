@@ -1,10 +1,13 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
+import { useRef } from 'react';
 import type { ReactNode, SubmitEvent } from 'react';
 import { GameForm } from '@/components/developers/games/game-form';
 import { Button } from '@/components/ui/button';
+import { useServerForm } from '@/hooks/use-server-form';
 import { useTranslation } from '@/hooks/use-translation';
 import DevelopersLayout from '@/layouts/developers-layout';
+import { moveToOrigins } from '@/lib/developers/typed-url';
 import developers from '@/routes/developers';
 import type { DevelopersGameCreateProps, GameFormData } from '@/types';
 
@@ -28,8 +31,8 @@ const DEFAULT_FORM: GameFormData = {
  * Pantalla de envío de juegos (Fase 4.2, S1).
  *
  * El juego nace con `status = pending_review`. Si el dev no tiene apps
- * activas, el form advierte y deshabilita el submit para obligar a crear
- * una primero — el embed_url debe estar bajo sus allowed_origins.
+ * activas, el form advierte y queda bloqueado hasta que cree una — el
+ * embed_url debe estar bajo sus allowed_origins.
  */
 export default function DevelopersGamesCreate({
     apps,
@@ -39,12 +42,25 @@ export default function DevelopersGamesCreate({
 }: DevelopersGameCreateProps) {
     const { t } = useTranslation();
 
-    const { data, setData, post, processing, errors, reset } =
-        useForm<GameFormData>(DEFAULT_FORM);
+    // Con una sola app no hay nada que elegir.
+    const onlyApp = apps.length === 1 ? apps[0] : undefined;
+
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm<GameFormData>(
+        {
+            ...DEFAULT_FORM,
+            registered_app_id: onlyApp?.id ?? null,
+            embed_url: moveToOrigins('', onlyApp?.allowed_origins ?? []),
+        },
+        formRef,
+    );
 
     const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        post(gamesRoutes.store().url, { preserveScroll: true });
+        form.post(gamesRoutes.store().url, {
+            preserveScroll: true,
+            onError: form.onError,
+        });
     };
 
     return (
@@ -76,18 +92,18 @@ export default function DevelopersGamesCreate({
 
                 <GameForm
                     mode="create"
-                    data={data}
-                    errors={errors as Record<string, string>}
-                    processing={processing}
+                    formRef={formRef}
+                    data={form.data}
+                    errors={form.errors}
+                    processing={form.processing}
+                    isDirty={form.isDirty}
                     apps={apps}
                     categories={categories}
                     developers={developerOptions}
                     ownProfile={own_profile}
-                    onChange={(key, value) =>
-                        setData((prev) => ({ ...prev, [key]: value }))
-                    }
+                    onChange={form.setField}
                     onSubmit={handleSubmit}
-                    onReset={() => reset()}
+                    onReset={() => form.resetAndClearErrors()}
                     submitLabel={t('developers.games.form.submit_create')}
                 />
             </div>

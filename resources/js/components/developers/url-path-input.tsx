@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -6,169 +7,182 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useTranslation } from '@/hooks/use-translation';
+import {
+    joinUrl,
+    moveToOrigins,
+    originOf,
+    splitUrl,
+    urlFromPathInput,
+} from '@/lib/developers/typed-url';
+import { invalidProps } from '@/lib/form-errors';
 import { cn } from '@/lib/utils';
 
 type UrlPathInputProps = {
-    /** id del input de path (para el htmlFor del Label en el padre). */
+    /** id del campo de la ruta (para el htmlFor del Label en el padre). */
     id: string;
-    /**
-     * Lista de orígenes disponibles (`https://host[:port]`) tomada de los
-     * `allowed_origins` de la app seleccionada. Vacía → solo input plano.
-     */
+    /** `allowed_origins` de la app elegida. Vacía: un campo libre. */
     origins: readonly string[];
-    /**
-     * URL completa actual (origin + path). El componente la divide
-     * internamente en prefijo y path para la edición.
-     */
+    /** URL completa (dominio + ruta). */
     value: string;
-    /** Notifica con la URL completa reconstruida. */
     onChange: (next: string) => void;
-    placeholder?: string;
-    pathPlaceholder?: string;
     disabled?: boolean;
-    invalid?: boolean;
+    /** Error del servidor; el mensaje lo pinta el padre con id `${id}-error`. */
+    error?: string;
 };
 
 /**
- * Input combinado para URLs cuyo origen debe estar dentro de una whitelist
- * (caso `embed_url` ⊂ `allowed_origins` de la app).
+ * URL cuyo dominio tiene que ser uno de los de la app: el dominio se elige
+ * (o es fijo si solo hay uno) y se escribe el resto.
  *
- * - Si hay >1 origen, el prefijo es un `<Select>` con esos orígenes.
- * - Si hay 1 origen, el prefijo es texto fijo (no selector).
- * - Si hay 0 orígenes, queda un `<Input>` libre (ej. el dev aún no eligió app).
- *
- * Esto evita que el dev componga manualmente la URL completa y previene
- * errores de validación cruzada (`embed_url_not_in_allowed_origins`).
+ * La barra que los separa forma parte del dominio, así que la ruta es
+ * opcional de verdad: sin nada escrito la URL es la raíz. Se puede pegar la
+ * URL entera; si su dominio no es de la app, se avisa y se ofrece cambiarlo.
  */
 export function UrlPathInput({
     id,
     origins,
     value,
     onChange,
-    placeholder = 'https://mi-juego.com',
-    pathPlaceholder = '/ (opcional)',
     disabled = false,
-    invalid = false,
+    error,
 }: UrlPathInputProps) {
-    if (origins.length === 0) {
+    const { t } = useTranslation();
+    const inputProps = {
+        id,
+        type: 'text',
+        inputMode: 'url',
+        autoComplete: 'off',
+        spellCheck: false,
+        maxLength: 500,
+        disabled,
+        ...invalidProps(id, error),
+    } as const;
+
+    const [firstOrigin] = origins;
+
+    if (firstOrigin === undefined) {
         return (
             <Input
-                id={id}
-                type="text"
-                inputMode="url"
+                {...inputProps}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
-                placeholder={placeholder}
-                disabled={disabled}
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={invalid || undefined}
-                className={cn(
-                    'font-mono text-sm',
-                    invalid &&
-                        'border-destructive focus-visible:ring-destructive',
-                )}
-                maxLength={500}
+                placeholder="https://mi-juego.com"
+                className="font-mono text-sm"
             />
         );
     }
 
-    const { prefix, path } = splitValue(value, origins);
-
-    const handlePrefixChange = (nextPrefix: string): void => {
-        onChange(joinUrl(nextPrefix, path));
-    };
-
-    const handlePathChange = (nextPath: string): void => {
-        const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
-        onChange(joinUrl(prefix, nextPath === '' ? '' : normalized));
-    };
+    const { origin, path } = splitUrl(value, origins);
+    const isOutside = origin === null && value !== '';
+    const activeOrigin = origin ?? firstOrigin;
+    const prefixId = `${id}-origin`;
+    const suggestion = moveToOrigins(value, origins);
 
     return (
-        <div
-            className={cn(
-                'flex flex-wrap items-stretch overflow-hidden rounded-md border border-input bg-background shadow-xs sm:flex-nowrap',
-                'focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40',
-                invalid &&
-                    'border-destructive focus-within:ring-destructive/40',
-                disabled && 'opacity-60',
-            )}
-        >
-            {origins.length === 1 ? (
-                <span
-                    className="flex items-center border-b border-input bg-muted/40 px-3 py-2 font-mono text-sm text-muted-foreground sm:border-r sm:border-b-0"
-                    aria-hidden
-                >
-                    {origins[0]}
-                </span>
-            ) : (
-                <Select
-                    value={prefix}
-                    onValueChange={handlePrefixChange}
-                    disabled={disabled}
-                >
-                    <SelectTrigger
-                        className="w-full rounded-none border-0 border-b border-input bg-muted/40 font-mono text-sm focus-visible:ring-0 sm:w-auto sm:border-r sm:border-b-0"
-                        aria-label="Dominio"
-                    >
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {origins.map((origin) => (
-                            <SelectItem
-                                key={origin}
-                                value={origin}
-                                className="font-mono text-xs"
+        <div className="grid gap-2">
+            <div
+                className={cn(
+                    'flex flex-wrap items-stretch overflow-hidden rounded-control border border-input bg-surface-2 sm:flex-nowrap',
+                    'focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring',
+                    (error !== undefined || isOutside) && 'border-danger',
+                    disabled && 'opacity-60',
+                )}
+            >
+                {!isOutside &&
+                    (origins.length === 1 ? (
+                        <span
+                            id={prefixId}
+                            className="flex w-full items-center border-b border-input bg-surface-sunken px-3 py-2 font-mono text-sm break-all text-muted-foreground sm:w-auto sm:border-r sm:border-b-0"
+                        >
+                            {activeOrigin}/
+                        </span>
+                    ) : (
+                        <Select
+                            value={activeOrigin}
+                            onValueChange={(next) =>
+                                onChange(joinUrl(next, path))
+                            }
+                            disabled={disabled}
+                        >
+                            <SelectTrigger
+                                id={prefixId}
+                                className="w-full rounded-none border-0 border-b border-input bg-surface-sunken font-mono text-sm shadow-none focus-visible:outline-none sm:w-auto sm:border-r sm:border-b-0"
+                                aria-label={t(
+                                    'developers.games.form.embed_url.origin_label',
+                                )}
                             >
-                                {origin}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {origins.map((option) => (
+                                    <SelectItem
+                                        key={option}
+                                        value={option}
+                                        className="font-mono text-xs"
+                                    >
+                                        {option}/
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    ))}
+                <Input
+                    {...inputProps}
+                    value={path}
+                    onChange={(event) =>
+                        onChange(
+                            urlFromPathInput(
+                                event.target.value,
+                                activeOrigin,
+                                origins,
+                            ),
+                        )
+                    }
+                    placeholder={t(
+                        'developers.games.form.embed_url.path_placeholder',
+                    )}
+                    className="min-w-0 flex-1 rounded-none border-0 bg-transparent font-mono text-sm shadow-none focus-visible:outline-none"
+                />
+            </div>
+
+            {isOutside ? (
+                <div role="status" className="grid gap-1 text-sm">
+                    <p className="text-danger-text">
+                        {t('developers.games.form.embed_url.outside', {
+                            origin: originOf(value) ?? value,
+                        })}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => onChange(suggestion)}
+                        disabled={disabled}
+                        className="min-h-6 w-fit rounded-sm text-left font-medium break-all text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                        {t('developers.games.form.embed_url.use_suggestion', {
+                            url: suggestion,
+                        })}
+                    </button>
+                </div>
+            ) : (
+                value !== '' && (
+                    <p className="text-xs text-muted-foreground">
+                        {t('developers.games.form.embed_url.preview')}{' '}
+                        <a
+                            href={value}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono break-all text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                            {value}
+                            <ExternalLink
+                                className="ml-1 inline size-3"
+                                aria-hidden
+                            />
+                        </a>
+                    </p>
+                )
             )}
-            <Input
-                id={id}
-                type="text"
-                value={path}
-                onChange={(event) => handlePathChange(event.target.value)}
-                placeholder={pathPlaceholder}
-                disabled={disabled}
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={invalid || undefined}
-                className="min-w-0 flex-1 rounded-none border-0 font-mono text-sm shadow-none focus-visible:ring-0"
-                maxLength={500}
-            />
         </div>
     );
-}
-
-type Split = { prefix: string; path: string };
-
-/**
- * Parte una URL completa en (prefijo, path) usando la lista de orígenes
- * permitidos como referencia. Si ninguna coincide, asume el primero como
- * prefijo y deja la URL completa como path (caso edición de un valor antiguo
- * que ya no encaja con los orígenes vigentes).
- */
-function splitValue(value: string, origins: readonly string[]): Split {
-    const fallback = origins[0] ?? '';
-    if (value === '') {
-        return { prefix: fallback, path: '' };
-    }
-    const match = origins.find((origin) => value.startsWith(origin));
-    if (match !== undefined) {
-        return { prefix: match, path: value.slice(match.length) };
-    }
-    return { prefix: fallback, path: value };
-}
-
-function joinUrl(prefix: string, path: string): string {
-    if (prefix === '') {
-        return path;
-    }
-    if (path === '') {
-        return prefix;
-    }
-    return `${prefix}${path.startsWith('/') ? '' : '/'}${path}`;
 }

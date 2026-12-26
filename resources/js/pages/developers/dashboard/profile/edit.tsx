@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
     BadgeCheck,
@@ -9,6 +9,7 @@ import {
     Sparkles,
     UserRoundPlus,
 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { MetaRow, Panel } from '@/components/admin/panel';
 import InputError from '@/components/input-error';
@@ -17,12 +18,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useServerForm } from '@/hooks/use-server-form';
 import { useTranslation } from '@/hooks/use-translation';
 import DevelopersLayout from '@/layouts/developers-layout';
+import { completeUrl } from '@/lib/developers/typed-url';
+import { invalidProps } from '@/lib/form-errors';
 import { cn } from '@/lib/utils';
 import developers from '@/routes/developers';
 import type {
     DeveloperProfileFormData,
+    DeveloperProfileResource,
     DevelopersProfileEditProps,
 } from '@/types';
 
@@ -42,20 +47,30 @@ export default function DevelopersProfileEdit({
     const { t, locale } = useTranslation();
     const isClaimed = profile !== null;
 
-    const { data, setData, post, put, processing, errors } =
-        useForm<DeveloperProfileFormData>({
-            name: profile?.name ?? '',
-            website_url: profile?.website_url ?? '',
-            bio: profile?.bio ?? '',
-            logo_url: profile?.logo_url ?? '',
-        });
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm<DeveloperProfileFormData>(
+        toFormData(profile),
+        formRef,
+    );
+    const { data, errors, processing, setField } = form;
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
         event.preventDefault();
+
+        const options: Parameters<typeof form.put>[1] = {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const saved =
+                    page.props as unknown as DevelopersProfileEditProps;
+                form.adopt(toFormData(saved.profile));
+            },
+            onError: form.onError,
+        };
+
         if (isClaimed) {
-            put(profileRoutes.update().url, { preserveScroll: true });
+            form.put(profileRoutes.update().url, options);
         } else {
-            post(profileRoutes.store().url, { preserveScroll: true });
+            form.post(profileRoutes.store().url, options);
         }
     };
 
@@ -111,6 +126,7 @@ export default function DevelopersProfileEdit({
 
                 <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
                     <form
+                        ref={formRef}
                         onSubmit={handleSubmit}
                         noValidate
                         className="space-y-6"
@@ -138,7 +154,7 @@ export default function DevelopersProfileEdit({
                                     type="text"
                                     value={data.name}
                                     onChange={(event) =>
-                                        setData('name', event.target.value)
+                                        setField('name', event.target.value)
                                     }
                                     autoComplete="off"
                                     maxLength={150}
@@ -148,14 +164,18 @@ export default function DevelopersProfileEdit({
                                     placeholder={t(
                                         'developers.profile.form.name.placeholder',
                                     )}
-                                    aria-invalid={
-                                        errors.name !== undefined || undefined
-                                    }
+                                    {...invalidProps(
+                                        'profile-name',
+                                        errors.name,
+                                    )}
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     {t('developers.profile.form.name.hint')}
                                 </p>
-                                <InputError message={errors.name} />
+                                <InputError
+                                    id="profile-name-error"
+                                    message={errors.name}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -166,7 +186,7 @@ export default function DevelopersProfileEdit({
                                     id="profile-bio"
                                     value={data.bio}
                                     onChange={(event) =>
-                                        setData('bio', event.target.value)
+                                        setField('bio', event.target.value)
                                     }
                                     rows={4}
                                     maxLength={BIO_MAX}
@@ -225,7 +245,7 @@ export default function DevelopersProfileEdit({
                                     inputMode="url"
                                     value={data.website_url}
                                     onChange={(event) =>
-                                        setData(
+                                        setField(
                                             'website_url',
                                             event.target.value,
                                         )
@@ -236,12 +256,15 @@ export default function DevelopersProfileEdit({
                                     disabled={processing}
                                     placeholder="https://mi-estudio.com"
                                     className="font-mono text-sm"
-                                    aria-invalid={
-                                        errors.website_url !== undefined ||
-                                        undefined
-                                    }
+                                    {...invalidProps(
+                                        'profile-website',
+                                        errors.website_url,
+                                    )}
                                 />
-                                <InputError message={errors.website_url} />
+                                <InputError
+                                    id="profile-website-error"
+                                    message={errors.website_url}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -256,7 +279,7 @@ export default function DevelopersProfileEdit({
                                     inputMode="url"
                                     value={data.logo_url}
                                     onChange={(event) =>
-                                        setData('logo_url', event.target.value)
+                                        setField('logo_url', event.target.value)
                                     }
                                     autoComplete="off"
                                     spellCheck={false}
@@ -264,20 +287,28 @@ export default function DevelopersProfileEdit({
                                     disabled={processing}
                                     placeholder="https://cdn.mi-estudio.com/logo.png"
                                     className="font-mono text-sm"
-                                    aria-invalid={
-                                        errors.logo_url !== undefined ||
-                                        undefined
-                                    }
+                                    {...invalidProps(
+                                        'profile-logo',
+                                        errors.logo_url,
+                                    )}
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     {t('developers.profile.form.logo_url.hint')}
                                 </p>
-                                <InputError message={errors.logo_url} />
+                                <InputError
+                                    id="profile-logo-error"
+                                    message={errors.logo_url}
+                                />
                             </div>
                         </section>
 
                         <div className="flex flex-wrap items-center gap-3">
-                            <Button type="submit" disabled={processing}>
+                            <Button
+                                type="submit"
+                                disabled={
+                                    processing || (isClaimed && !form.isDirty)
+                                }
+                            >
                                 {processing
                                     ? t('developers.form.submitting')
                                     : isClaimed
@@ -351,6 +382,17 @@ DevelopersProfileEdit.layout = (page: ReactNode) => (
     <DevelopersLayout>{page}</DevelopersLayout>
 );
 
+function toFormData(
+    profile: DeveloperProfileResource | null,
+): DeveloperProfileFormData {
+    return {
+        name: profile?.name ?? '',
+        website_url: profile?.website_url ?? '',
+        bio: profile?.bio ?? '',
+        logo_url: profile?.logo_url ?? '',
+    };
+}
+
 // ── Preview card ────────────────────────────────────────────────────
 
 type PreviewCardProps = {
@@ -366,7 +408,8 @@ function PreviewCard({ name, bio, website, logo }: PreviewCardProps) {
         name.trim() || t('developers.profile.preview.placeholder_name');
     const displayBio =
         bio.trim() || t('developers.profile.preview.placeholder_bio');
-    const hostname = safeHostname(website);
+    const websiteUrl = completeUrl(website);
+    const hostname = safeHostname(websiteUrl);
 
     return (
         <Panel title={t('developers.profile.preview.title')} tone="primary">
@@ -376,21 +419,7 @@ function PreviewCard({ name, bio, website, logo }: PreviewCardProps) {
 
             <div className="flex items-start gap-3 rounded-surface border bg-background p-4">
                 <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted">
-                    {logo ? (
-                        <img
-                            src={logo}
-                            alt=""
-                            className="size-full object-cover"
-                            onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                            }}
-                        />
-                    ) : (
-                        <ImageIcon
-                            className="size-5 text-muted-foreground/60"
-                            aria-hidden
-                        />
-                    )}
+                    <LogoPreview key={logo} url={completeUrl(logo)} />
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-1">
@@ -402,7 +431,7 @@ function PreviewCard({ name, bio, website, logo }: PreviewCardProps) {
                     </p>
                     {hostname && (
                         <a
-                            href={website}
+                            href={websiteUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
@@ -430,6 +459,25 @@ function PreviewCard({ name, bio, website, logo }: PreviewCardProps) {
                 </div>
             )}
         </Panel>
+    );
+}
+
+/**
+ * Con `key={url}` en el padre, cada URL empieza de cero: mientras se escribe,
+ * las URLs a medias fallan y no deben dejar oculta la buena.
+ */
+function LogoPreview({ url }: { url: string }) {
+    const [failed, setFailed] = useState(false);
+
+    return url === '' || failed ? (
+        <ImageIcon className="size-5 text-muted-foreground/60" aria-hidden />
+    ) : (
+        <img
+            src={url}
+            alt=""
+            className="size-full object-cover"
+            onError={() => setFailed(true)}
+        />
     );
 }
 

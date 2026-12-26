@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Developers;
 
+use App\Http\Requests\Developers\Concerns\NormalizesTypedUrls;
 use App\Models\Developer;
+use App\Rules\PortableUrl;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -17,9 +19,16 @@ use Illuminate\Validation\Rule;
  */
 class UpsertDeveloperProfileRequest extends FormRequest
 {
+    use NormalizesTypedUrls;
+
     public function authorize(): bool
     {
         return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeTypedUrls(urls: ['website_url', 'logo_url']);
     }
 
     /**
@@ -41,7 +50,8 @@ class UpsertDeveloperProfileRequest extends FormRequest
             ],
             'website_url' => ['nullable', 'string', 'url:http,https', 'max:500'],
             'bio' => ['nullable', 'string', 'max:500'],
-            'logo_url' => ['nullable', 'string', 'url:http,https', 'max:500'],
+            // Se pinta en páginas https: con http el navegador la bloquearía.
+            'logo_url' => ['nullable', 'string', new PortableUrl, 'max:500'],
         ];
     }
 }

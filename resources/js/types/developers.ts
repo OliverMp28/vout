@@ -75,7 +75,7 @@ export type DevelopersDashboardIndexProps = {
 };
 
 export type DevelopersAppShowProps = {
-    readonly app: RegisteredAppResource;
+    readonly app: RegisteredAppResource & { readonly games_count: number };
     readonly client: OAuthClientSummary | null;
     readonly created_client_secret: string | null;
 };

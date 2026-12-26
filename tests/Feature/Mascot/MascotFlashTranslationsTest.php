@@ -18,6 +18,7 @@ dataset('flash_status_keys', [
     'developers.apps.deleted',
     'developers.apps.activated',
     'developers.apps.paused',
+    'developers.apps.credentials.issued',
     'developers.profile.created',
     'developers.profile.updated',
     'developers.games.submitted',

@@ -22,21 +22,21 @@ class PortableUrl implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (! is_string($value) || $value === '') {
-            $fail(__('validation.url', ['attribute' => $attribute]));
+            $fail(__('validation.url'));
 
             return;
         }
 
         $parsed = parse_url($value);
         if ($parsed === false || ! isset($parsed['scheme'], $parsed['host'])) {
-            $fail(__('validation.url', ['attribute' => $attribute]));
+            $fail(__('validation.url'));
 
             return;
         }
 
         $scheme = strtolower((string) $parsed['scheme']);
         if (! in_array($scheme, ['http', 'https'], true)) {
-            $fail(__('validation.url', ['attribute' => $attribute]));
+            $fail(__('validation.url'));
 
             return;
         }

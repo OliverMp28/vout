@@ -6,7 +6,7 @@ import {
     ShieldOff,
     Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode, SubmitEvent } from 'react';
 import { GameForm } from '@/components/developers/games/game-form';
 import { GameStatusBadge } from '@/components/developers/games/status-badge';
@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useServerForm } from '@/hooks/use-server-form';
 import { useTranslation } from '@/hooks/use-translation';
 import DevelopersLayout from '@/layouts/developers-layout';
 import developers from '@/routes/developers';
@@ -39,8 +40,8 @@ const { games: gamesRoutes } = developers;
  *
  * Sin pestañas: el formulario de edición vive en la misma página porque
  * un dev sólo realiza dos operaciones sobre su juego — actualizar campos
- * y eliminarlo. Si el estado es `Published`, el form queda deshabilitado
- * (policy `update` ya devuelve 403) pero la UI lo comunica antes.
+ * y eliminarlo. Se puede editar en cualquier estado (también publicado);
+ * solo se bloquea si un admin suspendió la app.
  */
 export default function DevelopersGamesShow({
     game,
@@ -51,12 +52,19 @@ export default function DevelopersGamesShow({
 }: DevelopersGameShowProps) {
     const { t } = useTranslation();
 
-    const { data, setData, put, processing, errors, reset } =
-        useForm<GameFormData>(toFormData(game));
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm<GameFormData>(toFormData(game), formRef);
 
     const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        put(gamesRoutes.update(game.slug).url, { preserveScroll: true });
+        form.put(gamesRoutes.update(game.slug).url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const saved = page.props as unknown as DevelopersGameShowProps;
+                form.adopt(toFormData(saved.game));
+            },
+            onError: form.onError,
+        });
     };
 
     return (
@@ -156,20 +164,27 @@ export default function DevelopersGamesShow({
 
                 <GameForm
                     mode="edit"
-                    data={data}
-                    errors={errors as Record<string, string>}
-                    processing={processing}
+                    formRef={formRef}
+                    data={form.data}
+                    errors={form.errors}
+                    processing={form.processing}
+                    isDirty={form.isDirty}
                     apps={apps}
                     categories={categories}
                     developers={developerOptions}
                     ownProfile={own_profile}
-                    onChange={(key, value) =>
-                        setData((prev) => ({ ...prev, [key]: value }))
-                    }
+                    onChange={form.setField}
                     onSubmit={handleSubmit}
-                    onReset={() => reset()}
-                    submitLabel={t('developers.games.form.submit_update')}
-                    disabled={!game.is_editable}
+                    onReset={() => form.resetAndClearErrors()}
+                    submitLabel={t(
+                        game.status === 'rejected'
+                            ? 'developers.games.form.submit_resubmit'
+                            : 'developers.games.form.submit_update',
+                    )}
+                    disabled={
+                        !game.is_editable ||
+                        game.registered_app?.is_suspended === true
+                    }
                 />
 
                 <DangerZone game={game} />

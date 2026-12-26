@@ -129,7 +129,10 @@ function AppCard({ app }: AppCardProps) {
                         {app.slug}
                     </p>
                 </div>
-                <StatusBadge isActive={app.is_active} />
+                <StatusBadge
+                    isActive={app.is_active}
+                    isSuspended={app.suspended_at !== null}
+                />
             </div>
 
             <p
@@ -175,13 +178,29 @@ function AppCard({ app }: AppCardProps) {
     );
 }
 
-function StatusBadge({ isActive }: { isActive: boolean }) {
+type StatusBadgeProps = {
+    isActive: boolean;
+    isSuspended: boolean;
+};
+
+function StatusBadge({ isActive, isSuspended }: StatusBadgeProps) {
     const { t } = useTranslation();
+    const className =
+        'shrink-0 text-[10px] font-semibold tracking-wider uppercase';
+
+    if (isSuspended) {
+        return (
+            <Badge variant="destructive" className={className}>
+                {t('developers.dashboard.show.status.suspended')}
+            </Badge>
+        );
+    }
+
     return (
         <Badge
             variant={isActive ? 'default' : 'secondary'}
             className={cn(
-                'shrink-0 text-[10px] font-semibold tracking-wider uppercase',
+                className,
                 isActive
                     ? 'bg-success-soft text-success-text hover:bg-success-soft'
                     : 'bg-muted text-muted-foreground',

@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Developers;
 
+use App\Http\Requests\Developers\Concerns\NormalizesTypedUrls;
 use App\Rules\PortableOrigin;
 use App\Rules\PortableUrl;
+use App\Support\TypedUrl;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -21,6 +23,8 @@ use Illuminate\Validation\Rule;
  */
 class StoreDeveloperAppRequest extends FormRequest
 {
+    use NormalizesTypedUrls;
+
     /**
      * Autorización vía policy (RegisteredAppPolicy::create).
      * El controlador aplica authorizeResource, por lo que devolvemos true.
@@ -30,6 +34,11 @@ class StoreDeveloperAppRequest extends FormRequest
         return $this->user() !== null;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeTypedUrls(urls: ['app_url', 'redirect_uris'], origins: ['allowed_origins']);
+    }
+
     /**
      * Reglas de validación.
      *
@@ -37,6 +46,10 @@ class StoreDeveloperAppRequest extends FormRequest
      */
     public function rules(): array
     {
+        // Sin login no hay client OAuth: el formulario manda esos dos campos
+        // vacíos y no se validan (su error saldría en una sección oculta).
+        $withoutLogin = Rule::excludeIf(! $this->boolean('requires_auth'));
+
         return [
             'name' => [
                 'required',
@@ -57,14 +70,9 @@ class StoreDeveloperAppRequest extends FormRequest
                 'max:255',
             ],
 
-            'confidential' => ['required_if:requires_auth,true', 'boolean'],
+            'confidential' => [$withoutLogin, 'required', 'boolean'],
 
-            'redirect_uris' => [
-                'required_if:requires_auth,true',
-                'array',
-                'min:1',
-                'max:5',
-            ],
+            'redirect_uris' => [$withoutLogin, 'required', 'array', 'min:1', 'max:5'],
             'redirect_uris.*' => [
                 'required',
                 'string',
@@ -92,12 +100,7 @@ class StoreDeveloperAppRequest extends FormRequest
                 return;
             }
 
-            $match = collect($origins)
-                ->filter(fn ($origin): bool => is_string($origin) && $origin !== '')
-                ->contains(fn (string $origin): bool => str_starts_with($value, rtrim($origin, '/').'/')
-                    || $value === rtrim($origin, '/'));
-
-            if (! $match) {
+            if (! TypedUrl::within($value, $origins)) {
                 $fail(__('validation.custom.redirect_uri_not_in_origins'));
             }
         };

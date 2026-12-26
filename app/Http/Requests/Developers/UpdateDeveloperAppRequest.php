@@ -2,12 +2,16 @@
 
 namespace App\Http\Requests\Developers;
 
+use App\Http\Requests\Developers\Concerns\NormalizesTypedUrls;
+use App\Models\Game;
 use App\Models\RegisteredApp;
 use App\Rules\PortableOrigin;
 use App\Rules\PortableUrl;
+use App\Support\TypedUrl;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * Validación del formulario de edición de aplicación.
@@ -19,9 +23,16 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class UpdateDeveloperAppRequest extends FormRequest
 {
+    use NormalizesTypedUrls;
+
     public function authorize(): bool
     {
         return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeTypedUrls(urls: ['app_url', 'redirect_uris'], origins: ['allowed_origins']);
     }
 
     /**
@@ -31,10 +42,13 @@ class UpdateDeveloperAppRequest extends FormRequest
      */
     public function rules(): array
     {
+        /** @var RegisteredApp $app */
+        $app = $this->route('app');
+
         return [
             'app_url' => ['sometimes', 'required', 'string', new PortableUrl, 'max:255'],
 
-            'allowed_origins' => ['sometimes', 'required', 'array', 'min:1', 'max:10'],
+            'allowed_origins' => ['sometimes', 'required', 'array', 'min:1', 'max:10', $this->keepsGamesReachable($app)],
             'allowed_origins.*' => [
                 'required',
                 'string',
@@ -43,7 +57,16 @@ class UpdateDeveloperAppRequest extends FormRequest
                 'max:255',
             ],
 
-            'redirect_uris' => ['sometimes', 'array', 'min:1', 'max:5'],
+            // Sin client OAuth no hay retornos que guardar: el formulario
+            // manda la lista vacía.
+            'redirect_uris' => [
+                Rule::excludeIf($app->oauth_client_id === null),
+                'sometimes',
+                'required',
+                'array',
+                'min:1',
+                'max:5',
+            ],
             'redirect_uris.*' => [
                 'required',
                 'string',
@@ -53,6 +76,34 @@ class UpdateDeveloperAppRequest extends FormRequest
                 $this->redirectBelongsToAllowedOrigin(),
             ],
         ];
+    }
+
+    /**
+     * Regla: no se puede quitar un dominio en el que vive un juego de la app.
+     * El portal solo se comunica con los dominios declarados, así que el
+     * juego seguiría en el catálogo pero sin controles ni sesión.
+     */
+    private function keepsGamesReachable(RegisteredApp $app): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($app): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            $stranded = Game::query()
+                ->where('registered_app_id', $app->id)
+                ->whereNotNull('embed_url')
+                ->orderBy('name')
+                ->get(['name', 'embed_url'])
+                ->filter(fn (Game $game): bool => TypedUrl::within($game->embed_url, $app->allowed_origins ?? [])
+                    && ! TypedUrl::within($game->embed_url, $value));
+
+            if ($stranded->isNotEmpty()) {
+                $fail(__('validation.custom.origin_used_by_games', [
+                    'games' => $stranded->pluck('name')->join(', '),
+                ]));
+            }
+        };
     }
 
     /**
@@ -74,12 +125,7 @@ class UpdateDeveloperAppRequest extends FormRequest
                 $origins = $app?->allowed_origins ?? [];
             }
 
-            $match = collect($origins)
-                ->filter(fn ($origin): bool => is_string($origin) && $origin !== '')
-                ->contains(fn (string $origin): bool => str_starts_with($value, rtrim($origin, '/').'/')
-                    || $value === rtrim($origin, '/'));
-
-            if (! $match) {
+            if (! TypedUrl::within($value, $origins)) {
                 $fail(__('validation.custom.redirect_uri_not_in_origins'));
             }
         };

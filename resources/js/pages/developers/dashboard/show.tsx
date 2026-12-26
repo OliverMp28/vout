@@ -12,7 +12,7 @@ import {
     Sparkles,
     Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode, SubmitEvent } from 'react';
 import { CopyButton } from '@/components/developers/copy-button';
 import { DynamicUrlList } from '@/components/developers/dynamic-url-list';
@@ -34,8 +34,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useServerForm } from '@/hooks/use-server-form';
 import { useTranslation } from '@/hooks/use-translation';
 import DevelopersLayout from '@/layouts/developers-layout';
+import { originOf, withoutEmptyRows } from '@/lib/developers/typed-url';
+import { invalidProps } from '@/lib/form-errors';
 import { cn } from '@/lib/utils';
 import developers from '@/routes/developers';
 import type { DevelopersAppShowProps } from '@/types';
@@ -48,7 +51,7 @@ type TabKey = 'overview' | 'credentials' | 'origins' | 'danger';
  * Detalle de la app + operaciones (fase 4.1, S4).
  *
  * Tabs:
- *   - overview: metadatos y estados
+ *   - overview: metadatos, estados y sitio web (editable)
  *   - credentials: client_id + regenerar secreto (sólo con IdP)
  *   - origins: allowed_origins (+ redirect_uris si con IdP) editables
  *   - danger: pausa/reactivar + eliminar
@@ -281,16 +284,71 @@ function OverviewPanel({ app }: OverviewPanelProps) {
                     monospace
                 />
                 <MetaRow
-                    label={t('developers.dashboard.show.overview.app_url')}
-                    value={app.app_url}
-                    monospace
-                />
-                <MetaRow
                     label={t('developers.dashboard.show.overview.updated_at')}
                     value={new Date(app.updated_at).toLocaleString(locale)}
                 />
             </dl>
+            <AppUrlForm app={app} />
         </Panel>
+    );
+}
+
+function AppUrlForm({ app }: OverviewPanelProps) {
+    const { t } = useTranslation();
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm({ app_url: app.app_url }, formRef);
+
+    const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
+        event.preventDefault();
+        form.put(appsRoutes.update(app.slug).url, {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const saved = page.props as unknown as DevelopersAppShowProps;
+                form.adopt({ app_url: saved.app.app_url });
+            },
+            onError: form.onError,
+        });
+    };
+
+    return (
+        <form
+            ref={formRef}
+            onSubmit={handleSubmit}
+            noValidate
+            className="grid gap-2 border-t border-border/60 pt-4"
+        >
+            <Label htmlFor="app-url">{t('developers.form.app_url')}</Label>
+            <div className="flex flex-col gap-3 sm:flex-row">
+                <Input
+                    id="app-url"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={255}
+                    value={form.data.app_url}
+                    onChange={(event) =>
+                        form.setField('app_url', event.target.value)
+                    }
+                    className="font-mono text-sm"
+                    {...invalidProps('app-url', form.errors.app_url)}
+                />
+                <Button
+                    type="submit"
+                    variant="secondary"
+                    disabled={form.processing || !form.isDirty}
+                    className="shrink-0 self-start"
+                >
+                    {form.processing
+                        ? t('developers.form.submitting')
+                        : t('developers.form.submit_save')}
+                </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {t('developers.form.app_url_hint')}
+            </p>
+            <InputError id="app-url-error" message={form.errors.app_url} />
+        </form>
     );
 }
 
@@ -366,10 +424,18 @@ function CredentialsPanel({
             <Alert variant="default" className="border-muted-foreground/20">
                 <Key className="size-4 text-muted-foreground" />
                 <AlertTitle>
-                    {t('developers.dashboard.show.credentials.secret_title')}
+                    {t(
+                        confidential
+                            ? 'developers.dashboard.show.credentials.secret_title'
+                            : 'developers.dashboard.show.credentials.public_title',
+                    )}
                 </AlertTitle>
                 <AlertDescription>
-                    {t('developers.dashboard.show.credentials.secret_body')}
+                    {t(
+                        confidential
+                            ? 'developers.dashboard.show.credentials.secret_body'
+                            : 'developers.dashboard.show.credentials.public_body',
+                    )}
                 </AlertDescription>
             </Alert>
 
@@ -457,17 +523,28 @@ function IssueCredentialsPanel({
         redirect_uris: string[];
     };
 
-    const { data, setData, post, processing, errors, reset } =
-        useForm<IssueFormData>({
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm<IssueFormData>(
+        {
             confidential: true,
             redirect_uris: [''],
-        });
+        },
+        formRef,
+    );
+    const { data, errors, processing, setField } = form;
 
     const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        post(appsRoutes.credentials(app.slug).url, {
+
+        const cleaned: IssueFormData = {
+            ...data,
+            redirect_uris: withoutEmptyRows(data.redirect_uris),
+        };
+        form.setData(cleaned);
+        form.transform(() => cleaned);
+        form.post(appsRoutes.credentials(app.slug).url, {
             preserveScroll: true,
-            onSuccess: () => reset(),
+            onError: form.onError,
         });
     };
 
@@ -508,7 +585,7 @@ function IssueCredentialsPanel({
                 </Alert>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
                 <DynamicUrlList
                     id="issue-redirect-uris"
                     label={t('developers.form.redirect_uris')}
@@ -522,10 +599,10 @@ function IssueCredentialsPanel({
                             origins: app.allowed_origins.join(', '),
                         },
                     )}
-                    placeholder="https://mi-app.com/auth/callback"
+                    placeholder={callbackPlaceholder(app.allowed_origins)}
                     values={data.redirect_uris}
-                    onChange={(next) => setData('redirect_uris', next)}
-                    errors={errors as Record<string, string>}
+                    onChange={(next) => setField('redirect_uris', next)}
+                    errors={errors}
                     fieldName="redirect_uris"
                     max={5}
                     disabled={processing || isSuspended}
@@ -536,7 +613,7 @@ function IssueCredentialsPanel({
                         id="issue-confidential"
                         checked={data.confidential}
                         onCheckedChange={(next) =>
-                            setData('confidential', next === true)
+                            setField('confidential', next === true)
                         }
                         disabled={processing || isSuspended}
                     />
@@ -579,24 +656,58 @@ type OriginsPanelProps = {
     requiresAuth: boolean;
 };
 
+type OriginsFormData = {
+    allowed_origins: string[];
+    redirect_uris: string[];
+};
+
+function toOriginsFormData(
+    allowedOrigins: readonly string[],
+    redirectUris: readonly string[] | null | undefined,
+): OriginsFormData {
+    return {
+        allowed_origins: [...allowedOrigins],
+        redirect_uris: [...(redirectUris ?? [])],
+    };
+}
+
+function callbackPlaceholder(allowedOrigins: readonly string[]): string {
+    const origin = originOf(allowedOrigins[0] ?? '') ?? 'https://mi-app.com';
+
+    return `${origin}/auth/callback`;
+}
+
 function OriginsPanel({ app, redirectUris, requiresAuth }: OriginsPanelProps) {
     const { t } = useTranslation();
 
-    type OriginsFormData = {
-        allowed_origins: string[];
-        redirect_uris: string[];
-    };
-
-    const { data, setData, put, processing, errors, isDirty, reset } =
-        useForm<OriginsFormData>({
-            allowed_origins: [...app.allowed_origins],
-            redirect_uris: redirectUris !== null ? [...redirectUris] : [],
-        });
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm<OriginsFormData>(
+        toOriginsFormData(app.allowed_origins, redirectUris),
+        formRef,
+    );
+    const { data, errors, processing, isDirty, setField } = form;
 
     const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        put(appsRoutes.update(app.slug).url, {
+
+        const cleaned: OriginsFormData = {
+            allowed_origins: withoutEmptyRows(data.allowed_origins),
+            redirect_uris: withoutEmptyRows(data.redirect_uris),
+        };
+        form.setData(cleaned);
+        form.transform(() => cleaned);
+        form.put(appsRoutes.update(app.slug).url, {
             preserveScroll: true,
+            onSuccess: (page) => {
+                const saved = page.props as unknown as DevelopersAppShowProps;
+                form.adopt(
+                    toOriginsFormData(
+                        saved.app.allowed_origins,
+                        saved.client?.redirect_uris,
+                    ),
+                );
+            },
+            onError: form.onError,
         });
     };
 
@@ -605,7 +716,7 @@ function OriginsPanel({ app, redirectUris, requiresAuth }: OriginsPanelProps) {
             title={t('developers.dashboard.show.origins.heading')}
             description={t('developers.dashboard.show.origins.description')}
         >
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
                 <DynamicUrlList
                     id="origins-allowed"
                     label={t('developers.form.allowed_origins')}
@@ -616,11 +727,10 @@ function OriginsPanel({ app, redirectUris, requiresAuth }: OriginsPanelProps) {
                     description={t('developers.form.allowed_origins_hint')}
                     placeholder="https://mi-app.com"
                     values={data.allowed_origins}
-                    onChange={(next) => setData('allowed_origins', next)}
-                    errors={errors as Record<string, string>}
+                    onChange={(next) => setField('allowed_origins', next)}
+                    errors={errors}
                     fieldName="allowed_origins"
                     max={10}
-                    inputType="text"
                 />
 
                 {requiresAuth && redirectUris !== null && (
@@ -632,10 +742,10 @@ function OriginsPanel({ app, redirectUris, requiresAuth }: OriginsPanelProps) {
                             body: t('developers.hints.redirect_uris.body'),
                         }}
                         description={t('developers.form.redirect_uris_hint')}
-                        placeholder="https://mi-app.com/auth/callback"
+                        placeholder={callbackPlaceholder(data.allowed_origins)}
                         values={data.redirect_uris}
-                        onChange={(next) => setData('redirect_uris', next)}
-                        errors={errors as Record<string, string>}
+                        onChange={(next) => setField('redirect_uris', next)}
+                        errors={errors}
                         fieldName="redirect_uris"
                         max={5}
                     />
@@ -650,7 +760,7 @@ function OriginsPanel({ app, redirectUris, requiresAuth }: OriginsPanelProps) {
                     <Button
                         type="button"
                         variant="ghost"
-                        onClick={() => reset()}
+                        onClick={() => form.resetAndClearErrors()}
                         disabled={processing || !isDirty}
                     >
                         {t('developers.form.reset')}
@@ -812,8 +922,18 @@ function DeleteSection({ app }: DeleteSectionProps) {
                                     )}
                                 </AlertTitle>
                                 <AlertDescription>
-                                    {t(
-                                        'developers.dashboard.show.danger.delete.warning_body',
+                                    <p>
+                                        {t(
+                                            'developers.dashboard.show.danger.delete.warning_body',
+                                        )}
+                                    </p>
+                                    {app.games_count > 0 && (
+                                        <p>
+                                            {t(
+                                                'developers.dashboard.show.danger.delete.games_warning',
+                                                { count: app.games_count },
+                                            )}
+                                        </p>
                                     )}
                                 </AlertDescription>
                             </Alert>

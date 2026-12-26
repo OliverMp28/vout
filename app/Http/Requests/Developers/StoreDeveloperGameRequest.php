@@ -4,10 +4,12 @@ namespace App\Http\Requests\Developers;
 
 use App\Enums\AccountRequirement;
 use App\Enums\FacialControlSupport;
+use App\Http\Requests\Developers\Concerns\NormalizesTypedUrls;
 use App\Models\Category;
 use App\Models\Developer;
 use App\Models\RegisteredApp;
 use App\Rules\PortableUrl;
+use App\Support\TypedUrl;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -28,9 +30,16 @@ use Illuminate\Validation\Rule;
  */
 class StoreDeveloperGameRequest extends FormRequest
 {
+    use NormalizesTypedUrls;
+
     public function authorize(): bool
     {
         return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeTypedUrls(urls: ['embed_url', 'cover_image', 'repo_url']);
     }
 
     /**
@@ -71,7 +80,8 @@ class StoreDeveloperGameRequest extends FormRequest
             'account_requirement' => ['sometimes', 'required', Rule::enum(AccountRequirement::class)],
 
             'cover_image' => ['nullable', 'string', new PortableUrl, 'max:500'],
-            'release_date' => ['nullable', 'date', 'before_or_equal:today'],
+            // `tomorrow` y no `today`: el servidor va en UTC y al este ya es otro día.
+            'release_date' => ['nullable', 'date', 'before_or_equal:tomorrow'],
             'repo_url' => ['nullable', 'string', new PortableUrl, 'max:500'],
 
             'category_ids' => ['required', 'array', 'min:1', 'max:5'],
@@ -142,14 +152,7 @@ class StoreDeveloperGameRequest extends FormRequest
                 return; // ownedActiveApp() ya habrá marcado error.
             }
 
-            $origins = $app->allowed_origins ?? [];
-
-            $match = collect($origins)
-                ->filter(fn ($origin): bool => is_string($origin) && $origin !== '')
-                ->contains(fn (string $origin): bool => str_starts_with($value, rtrim($origin, '/').'/')
-                    || $value === rtrim($origin, '/'));
-
-            if (! $match) {
+            if (! TypedUrl::within($value, $app->allowed_origins ?? [])) {
                 $fail(__('validation.custom.embed_url_not_in_allowed_origins'));
             }
         };

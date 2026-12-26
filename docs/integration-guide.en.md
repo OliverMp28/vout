@@ -90,11 +90,11 @@ Under "New app" you fill in:
 | Field | Notes |
 | :--- | :--- |
 | Name | Players see it on the permissions screen. Unique among your apps. |
-| App URL | Your project's home page. |
-| Allowed origins | 1 to 10, scheme + host + port only (no path). Include your development one if you'll test locally. |
-| Uses Vout accounts? | If not, no OAuth client is created (case A). You can turn it on later. |
-| Client type | **Confidential** if your server does the code exchange (you get a `client_secret`). **Public** if you can't keep a secret: there is no `client_secret` and PKCE is mandatory. |
-| Redirect URLs | 1 to 5. They must be inside your allowed origins. Vout only redirects to one of them, compared exactly. |
+| Website | Your project's home page. |
+| Authorized domains | Your **allowed origins**: 1 to 10, scheme + host + port only (no path or wildcards). Include your development one if you'll test locally. |
+| Integration profile | "With Vout login" or "Embed only". With the latter no OAuth client is created (case A). It cannot be changed later: you would have to register another app. |
+| Does your app have its own backend? | The OAuth client type. It cannot be changed later either. **Confidential** if your server does the code exchange (you get a `client_secret`). **Public** if you can't keep a secret: there is no `client_secret` and PKCE is mandatory. |
+| Login return URLs | 1 to 5. They must start with one of your authorized domains. Vout only redirects to one of them, compared exactly. |
 
 ### 3. Store your credentials
 
@@ -110,7 +110,7 @@ Under "Games" → "Submit game":
 | :--- | :--- |
 | Name and description | Description between 20 and 2000 characters. |
 | App | One of your active apps. |
-| Game URL (`embed_url`) | The page loaded in the iframe. It must be inside the app's allowed origins. |
+| Playable URL (`embed_url`) | The page loaded in the iframe. Its domain is one of the app's authorized domains; the path is optional. |
 | Categories | 1 to 5. |
 | Face control | Whether your game receives gesture controls (see "Declare whether your game supports gestures"). |
 | Vout account | No account, optional or required (see "Playing without an account"). Required by default. |

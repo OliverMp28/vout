@@ -90,11 +90,11 @@ En "Nueva app" rellenas:
 | Campo | Notas |
 | :--- | :--- |
 | Nombre | Lo ven los jugadores en la pantalla de permisos. Único entre tus apps. |
-| URL de la app | La portada de tu proyecto. |
-| Orígenes permitidos | De 1 a 10, solo esquema + host + puerto (sin ruta). Incluye el de desarrollo si vas a probar en local. |
-| ¿Usa cuentas de Vout? | Si no, no se crea cliente OAuth (caso A). Puedes activarlo más tarde. |
-| Tipo de cliente | **Confidencial** si el intercambio del código lo hace tu servidor (tienes `client_secret`). **Público** si no puedes guardar un secreto: no hay `client_secret` y PKCE es obligatorio. |
-| URL de vuelta | De 1 a 5. Tienen que estar dentro de tus orígenes permitidos. Vout solo redirige a una de ellas, comparada exactamente. |
+| Sitio web | La portada de tu proyecto. |
+| Dominios autorizados | Tus **orígenes permitidos**: de 1 a 10, solo esquema + host + puerto (sin ruta ni comodines). Incluye el de desarrollo si vas a probar en local. |
+| Perfil de integración | "Con login de Vout" o "Solo embebido". Con el segundo no se crea cliente OAuth (caso A). Después no se puede cambiar: tendrías que registrar otra app. |
+| ¿Tu app tiene servidor propio? | El tipo de cliente OAuth. Tampoco se puede cambiar después. **Confidencial** si el intercambio del código lo hace tu servidor (tienes `client_secret`). **Público** si no puedes guardar un secreto: no hay `client_secret` y PKCE es obligatorio. |
+| URLs de retorno tras login | De 1 a 5. Tienen que empezar por uno de tus dominios autorizados. Vout solo redirige a una de ellas, comparada exactamente. |
 
 ### 3. Guarda tus credenciales
 
@@ -110,7 +110,7 @@ En "Juegos" → "Enviar juego":
 | :--- | :--- |
 | Nombre y descripción | La descripción, de 20 a 2000 caracteres. |
 | App | Una de tus apps activas. |
-| URL del juego (`embed_url`) | La página que se carga en el iframe. Tiene que estar dentro de los orígenes permitidos de la app. |
+| URL jugable (`embed_url`) | La página que se carga en el iframe. El dominio sale de los autorizados de la app; la ruta es opcional. |
 | Categorías | De 1 a 5. |
 | Control facial | Si tu juego recibe los controles por gestos (ver "Declara si tu juego admite gestos"). |
 | Cuenta de Vout | Sin cuenta, opcional u obligatoria (ver "Jugar sin cuenta"). Por defecto, obligatoria. |

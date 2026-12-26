@@ -1,15 +1,13 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
     ChevronRight,
     MonitorSmartphone,
-    Plus,
     Server,
     ShieldCheck,
     Sparkles,
-    X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ComponentType, ReactNode, SubmitEvent } from 'react';
 import { DynamicUrlList } from '@/components/developers/dynamic-url-list';
 import { FlowDiagram } from '@/components/developers/flow-diagram';
@@ -23,8 +21,11 @@ import {
 } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useServerForm } from '@/hooks/use-server-form';
 import { useTranslation } from '@/hooks/use-translation';
 import DevelopersLayout from '@/layouts/developers-layout';
+import { originOf, withoutEmptyRows } from '@/lib/developers/typed-url';
+import { invalidProps } from '@/lib/form-errors';
 import { cn } from '@/lib/utils';
 import developers from '@/routes/developers';
 import type { AppFormData } from '@/types';
@@ -52,123 +53,61 @@ const DEFAULT_FORM: AppFormData = {
 export default function DevelopersDashboardCreate() {
     const { t } = useTranslation();
 
-    const { data, setData, post, processing, errors, reset } =
-        useForm<AppFormData>(DEFAULT_FORM);
+    const formRef = useRef<HTMLFormElement>(null);
+    const form = useServerForm<AppFormData>(DEFAULT_FORM, formRef);
+    const { data, errors, processing, setField } = form;
 
     const profile: ProfileKind = data.requires_auth
         ? 'with-idp'
         : 'client-only';
 
-    // Última origin derivada de app_url. Permite distinguir entre "el dev no
-    // ha tocado el dominio principal" (lo actualizamos) y "lo editó a mano"
-    // (lo respetamos).
-    const lastDerivedOriginRef = useRef<string>('');
+    const [primaryOrigin = '', ...extraOrigins] = data.allowed_origins;
+    const [extrasOpen, setExtrasOpen] = useState(false);
 
-    const [extrasOpen, setExtrasOpen] = useState(
-        data.allowed_origins.length > 1,
-    );
-
-    const setProfile = (kind: ProfileKind): void => {
-        if (kind === 'with-idp') {
-            setData((previous) => ({
-                ...previous,
-                requires_auth: true,
-                confidential: true,
-                redirect_uris:
-                    previous.redirect_uris.length === 0
-                        ? ['']
-                        : previous.redirect_uris,
-            }));
-        } else {
-            setData((previous) => ({
-                ...previous,
-                requires_auth: false,
-                confidential: false,
-                redirect_uris: [],
-            }));
-        }
-    };
+    const setPrimaryOrigin = (value: string): void =>
+        setField('allowed_origins', [value, ...extraOrigins]);
 
     const handleAppUrlChange = (value: string): void => {
-        const derived = safeOrigin(value);
-        setData((previous) => {
-            const nextOrigins =
-                previous.allowed_origins.length > 0
-                    ? [...previous.allowed_origins]
-                    : [''];
-            if (derived !== null) {
-                const current = nextOrigins[0] ?? '';
-                const wasAuto =
-                    current === '' || current === lastDerivedOriginRef.current;
-                if (wasAuto) {
-                    nextOrigins[0] = derived;
-                    lastDerivedOriginRef.current = derived;
-                }
-            }
-            return {
-                ...previous,
-                app_url: value,
-                allowed_origins: nextOrigins,
-            };
-        });
-    };
+        // El dominio sigue al sitio web mientras el dev no lo cambie a mano.
+        const followsAppUrl =
+            primaryOrigin === '' || primaryOrigin === originOf(data.app_url);
 
-    const updatePrimaryOrigin = (value: string): void => {
-        setData((previous) => {
-            const next =
-                previous.allowed_origins.length > 0
-                    ? [...previous.allowed_origins]
-                    : [''];
-            next[0] = value;
-            return { ...previous, allowed_origins: next };
-        });
+        setField('app_url', value);
+
+        if (followsAppUrl) {
+            setPrimaryOrigin(originOf(value) ?? '');
+        }
     };
 
     const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        post(appsRoutes.store().url, {
+
+        // También en pantalla, para que el error de cada fila caiga en la suya.
+        const cleaned: AppFormData = {
+            ...data,
+            allowed_origins: withoutEmptyRows(data.allowed_origins),
+            redirect_uris: withoutEmptyRows(data.redirect_uris),
+        };
+        form.setData(cleaned);
+        form.transform(() => cleaned);
+        form.post(appsRoutes.store().url, {
             preserveScroll: true,
+            onError: (failed) => {
+                // Un error en los dominios extra no se vería con ellos plegados.
+                if (
+                    Object.keys(failed).some((key) =>
+                        /^allowed_origins\.[1-9]/.test(key),
+                    )
+                ) {
+                    setExtrasOpen(true);
+                }
+                form.onError();
+            },
         });
     };
-
-    const extras = useMemo(
-        () => data.allowed_origins.slice(1),
-        [data.allowed_origins],
-    );
-
-    const setExtras = (next: string[]): void => {
-        setData((previous) => {
-            const primary = previous.allowed_origins[0] ?? '';
-            return {
-                ...previous,
-                allowed_origins: [primary, ...next],
-            };
-        });
-    };
-
-    const addExtraOrigin = (): void => {
-        setExtras([...extras, '']);
-        setExtrasOpen(true);
-    };
-
-    const updateExtraOrigin = (index: number, value: string): void => {
-        const next = [...extras];
-        next[index] = value;
-        setExtras(next);
-    };
-
-    const removeExtraOrigin = (index: number): void => {
-        setExtras(extras.filter((_, i) => i !== index));
-    };
-
-    const redirectUrisValues = useMemo(
-        () => data.redirect_uris,
-        [data.redirect_uris],
-    );
 
     const primaryOriginError =
-        (errors as Record<string, string>)['allowed_origins.0'] ??
-        errors.allowed_origins;
+        errors['allowed_origins.0'] ?? errors.allowed_origins;
 
     return (
         <>
@@ -198,6 +137,7 @@ export default function DevelopersDashboardCreate() {
                 </header>
 
                 <form
+                    ref={formRef}
                     onSubmit={handleSubmit}
                     noValidate
                     className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]"
@@ -221,7 +161,9 @@ export default function DevelopersDashboardCreate() {
                                 <ProfileOption
                                     kind="with-idp"
                                     selected={profile === 'with-idp'}
-                                    onSelect={() => setProfile('with-idp')}
+                                    onSelect={() =>
+                                        setField('requires_auth', true)
+                                    }
                                     title={t(
                                         'developers.dashboard.create.profile.with_idp.title',
                                     )}
@@ -233,7 +175,9 @@ export default function DevelopersDashboardCreate() {
                                 <ProfileOption
                                     kind="client-only"
                                     selected={profile === 'client-only'}
-                                    onSelect={() => setProfile('client-only')}
+                                    onSelect={() =>
+                                        setField('requires_auth', false)
+                                    }
                                     title={t(
                                         'developers.dashboard.create.profile.client_only.title',
                                     )}
@@ -262,20 +206,21 @@ export default function DevelopersDashboardCreate() {
                                     type="text"
                                     value={data.name}
                                     onChange={(event) =>
-                                        setData('name', event.target.value)
+                                        setField('name', event.target.value)
                                     }
                                     autoComplete="off"
                                     autoFocus
                                     required
                                     maxLength={80}
-                                    aria-invalid={
-                                        errors.name !== undefined || undefined
-                                    }
+                                    {...invalidProps('name', errors.name)}
                                     placeholder={t(
                                         'developers.form.name_placeholder',
                                     )}
                                 />
-                                <InputError message={errors.name} />
+                                <InputError
+                                    id="name-error"
+                                    message={errors.name}
+                                />
                             </div>
 
                             <div className="grid gap-2">
@@ -301,17 +246,17 @@ export default function DevelopersDashboardCreate() {
                                     spellCheck={false}
                                     required
                                     maxLength={255}
-                                    aria-invalid={
-                                        errors.app_url !== undefined ||
-                                        undefined
-                                    }
+                                    {...invalidProps('app_url', errors.app_url)}
                                     placeholder="https://mi-app.com"
                                     className="font-mono text-sm"
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     {t('developers.form.app_url_hint')}
                                 </p>
-                                <InputError message={errors.app_url} />
+                                <InputError
+                                    id="app_url-error"
+                                    message={errors.app_url}
+                                />
                             </div>
                         </Section>
 
@@ -337,18 +282,19 @@ export default function DevelopersDashboardCreate() {
                                 <Input
                                     id="allowed-origin-primary"
                                     type="text"
-                                    value={data.allowed_origins[0] ?? ''}
+                                    inputMode="url"
+                                    value={primaryOrigin}
                                     onChange={(event) =>
-                                        updatePrimaryOrigin(event.target.value)
+                                        setPrimaryOrigin(event.target.value)
                                     }
                                     autoComplete="off"
                                     spellCheck={false}
                                     required
                                     maxLength={255}
-                                    aria-invalid={
-                                        primaryOriginError !== undefined ||
-                                        undefined
-                                    }
+                                    {...invalidProps(
+                                        'allowed-origin-primary',
+                                        primaryOriginError,
+                                    )}
                                     placeholder="https://mi-app.com"
                                     className="font-mono text-sm"
                                 />
@@ -357,7 +303,10 @@ export default function DevelopersDashboardCreate() {
                                         'developers.form.allowed_origins_auto_hint',
                                     )}
                                 </p>
-                                <InputError message={primaryOriginError} />
+                                <InputError
+                                    id="allowed-origin-primary-error"
+                                    message={primaryOriginError}
+                                />
                             </div>
 
                             <Collapsible
@@ -383,102 +332,29 @@ export default function DevelopersDashboardCreate() {
                                               'developers.dashboard.create.origins.advanced_open',
                                           )}
                                 </CollapsibleTrigger>
-                                <CollapsibleContent className="space-y-3">
-                                    {extras.length === 0 ? (
-                                        <p className="text-xs text-muted-foreground">
-                                            {t(
-                                                'developers.form.allowed_origins_hint',
-                                            )}
-                                        </p>
-                                    ) : (
-                                        <ul className="space-y-2">
-                                            {extras.map((value, index) => {
-                                                const fieldError = (
-                                                    errors as Record<
-                                                        string,
-                                                        string
-                                                    >
-                                                )[
-                                                    `allowed_origins.${index + 1}`
-                                                ];
-                                                return (
-                                                    <li
-                                                        key={`extra-origin-${index}`}
-                                                        className="flex items-start gap-2"
-                                                    >
-                                                        <div className="flex-1 space-y-1">
-                                                            <Input
-                                                                type="text"
-                                                                value={value}
-                                                                onChange={(
-                                                                    event,
-                                                                ) =>
-                                                                    updateExtraOrigin(
-                                                                        index,
-                                                                        event
-                                                                            .target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                                autoComplete="off"
-                                                                spellCheck={
-                                                                    false
-                                                                }
-                                                                maxLength={255}
-                                                                aria-invalid={
-                                                                    fieldError !==
-                                                                        undefined ||
-                                                                    undefined
-                                                                }
-                                                                placeholder="https://otro-dominio.com"
-                                                                className="font-mono text-sm"
-                                                            />
-                                                            <InputError
-                                                                message={
-                                                                    fieldError
-                                                                }
-                                                            />
-                                                        </div>
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                removeExtraOrigin(
-                                                                    index,
-                                                                )
-                                                            }
-                                                            aria-label={t(
-                                                                'developers.form.remove_entry',
-                                                            )}
-                                                            className="text-muted-foreground hover:text-destructive"
-                                                        >
-                                                            <X
-                                                                className="size-4"
-                                                                aria-hidden
-                                                            />
-                                                        </Button>
-                                                    </li>
-                                                );
-                                            })}
-                                        </ul>
-                                    )}
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={addExtraOrigin}
-                                        disabled={
-                                            data.allowed_origins.length >= 10
+                                <CollapsibleContent>
+                                    <DynamicUrlList
+                                        id="allowed-origin-extra"
+                                        label={t(
+                                            'developers.form.extra_origins',
+                                        )}
+                                        description={t(
+                                            'developers.form.allowed_origins_hint',
+                                        )}
+                                        placeholder="https://otro-dominio.com"
+                                        values={extraOrigins}
+                                        onChange={(next) =>
+                                            setField('allowed_origins', [
+                                                primaryOrigin,
+                                                ...next,
+                                            ])
                                         }
-                                        className="gap-1.5"
-                                    >
-                                        <Plus
-                                            className="size-3.5"
-                                            aria-hidden
-                                        />
-                                        {t('developers.form.add_entry')}
-                                    </Button>
+                                        errors={errors}
+                                        fieldName="allowed_origins"
+                                        errorOffset={1}
+                                        max={9}
+                                        requireAtLeastOne={false}
+                                    />
                                 </CollapsibleContent>
                             </Collapsible>
                         </Section>
@@ -506,12 +382,12 @@ export default function DevelopersDashboardCreate() {
                                     description={t(
                                         'developers.form.redirect_uris_hint',
                                     )}
-                                    placeholder="https://mi-app.com/auth/callback"
-                                    values={redirectUrisValues}
+                                    placeholder={`${originOf(primaryOrigin) ?? 'https://mi-app.com'}/auth/callback`}
+                                    values={data.redirect_uris}
                                     onChange={(next) =>
-                                        setData('redirect_uris', next)
+                                        setField('redirect_uris', next)
                                     }
-                                    errors={errors as Record<string, string>}
+                                    errors={errors}
                                     fieldName="redirect_uris"
                                     max={5}
                                 />
@@ -539,7 +415,7 @@ export default function DevelopersDashboardCreate() {
                                         <ClientTypeOption
                                             selected={data.confidential}
                                             onSelect={() =>
-                                                setData('confidential', true)
+                                                setField('confidential', true)
                                             }
                                             title={t(
                                                 'developers.form.client_type.confidential.title',
@@ -555,7 +431,7 @@ export default function DevelopersDashboardCreate() {
                                         <ClientTypeOption
                                             selected={!data.confidential}
                                             onSelect={() =>
-                                                setData('confidential', false)
+                                                setField('confidential', false)
                                             }
                                             title={t(
                                                 'developers.form.client_type.public.title',
@@ -586,8 +462,8 @@ export default function DevelopersDashboardCreate() {
                             <Button
                                 type="button"
                                 variant="ghost"
-                                onClick={() => reset()}
-                                disabled={processing}
+                                onClick={() => form.resetAndClearErrors()}
+                                disabled={processing || !form.isDirty}
                             >
                                 {t('developers.form.reset')}
                             </Button>
@@ -783,15 +659,4 @@ function ProfileOption({
             </div>
         </button>
     );
-}
-
-function safeOrigin(value: string): string | null {
-    if (value.trim() === '') {
-        return null;
-    }
-    try {
-        return new URL(value).origin;
-    } catch {
-        return null;
-    }
 }

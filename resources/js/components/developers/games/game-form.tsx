@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { AlertCircle, BadgeCheck, Plus, UserRoundPlus } from 'lucide-react';
-import type { ReactNode, SubmitEvent } from 'react';
+import type { ReactNode, RefObject, SubmitEvent } from 'react';
 import { AccountRequirementField } from '@/components/catalog/account-requirement-field';
 import { FacialControlSupportField } from '@/components/catalog/facial-control-support-field';
 import { FlowDiagram } from '@/components/developers/flow-diagram';
@@ -15,6 +15,9 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from '@/hooks/use-translation';
+import { moveToOrigins } from '@/lib/developers/typed-url';
+import { invalidProps } from '@/lib/form-errors';
+import { toDateInputValue } from '@/lib/local-date';
 import { cn } from '@/lib/utils';
 import developers from '@/routes/developers';
 import type {
@@ -29,14 +32,15 @@ const { apps: appsRoutes, profile: profileRoutes } = developers;
 
 const MAX_CATEGORIES = 5;
 const MAX_DEVELOPERS = 10;
-
-type FormErrors = Partial<Record<keyof GameFormData | string, string>>;
+const MAX_DESCRIPTION = 2000;
 
 type GameFormProps = {
     mode: 'create' | 'edit';
+    formRef: RefObject<HTMLFormElement | null>;
     data: GameFormData;
-    errors: FormErrors;
+    errors: Readonly<Record<string, string | undefined>>;
     processing: boolean;
+    isDirty: boolean;
     apps: readonly DeveloperAppOption[];
     categories: readonly CategoryOption[];
     developers: readonly DeveloperOption[];
@@ -46,9 +50,8 @@ type GameFormProps = {
         value: GameFormData[K],
     ) => void;
     onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
-    onReset?: () => void;
+    onReset: () => void;
     submitLabel: string;
-    secondary?: ReactNode;
     disabled?: boolean;
 };
 
@@ -61,9 +64,11 @@ type GameFormProps = {
  */
 export function GameForm({
     mode,
+    formRef,
     data,
     errors,
     processing,
+    isDirty,
     apps,
     categories,
     developers: developerOptions,
@@ -72,41 +77,34 @@ export function GameForm({
     onSubmit,
     onReset,
     submitLabel,
-    secondary,
     disabled = false,
 }: GameFormProps) {
     const { t } = useTranslation();
-    const isLocked = disabled || processing;
-
     const hasApps = apps.length > 0;
+    // Sin app no se puede enviar: mejor que no se rellene nada, porque al ir
+    // a crearla se perdería.
+    const needsApp = mode === 'create' && !hasApps;
+    const isLocked = disabled || processing || needsApp;
+
     const selectedApp = apps.find((app) => app.id === data.registered_app_id);
 
-    const toggleCategory = (id: number): void => {
-        const next = data.category_ids.includes(id)
-            ? data.category_ids.filter((existing) => existing !== id)
-            : data.category_ids.length < MAX_CATEGORIES
-              ? [...data.category_ids, id]
-              : data.category_ids;
-        onChange('category_ids', next);
-    };
+    const selectApp = (id: number | null): void => {
+        const origins =
+            apps.find((app) => app.id === id)?.allowed_origins ?? [];
 
-    const toggleDeveloper = (id: number): void => {
-        const next = data.developer_ids.includes(id)
-            ? data.developer_ids.filter((existing) => existing !== id)
-            : data.developer_ids.length < MAX_DEVELOPERS
-              ? [...data.developer_ids, id]
-              : data.developer_ids;
-        onChange('developer_ids', next);
+        onChange('registered_app_id', id);
+        onChange('embed_url', moveToOrigins(data.embed_url, origins));
     };
 
     return (
         <form
+            ref={formRef}
             onSubmit={onSubmit}
             noValidate
             className="grid gap-8 contain-[layout] lg:grid-cols-[minmax(0,1fr)_320px]"
         >
             <div className="space-y-6">
-                {!hasApps && mode === 'create' && (
+                {needsApp && (
                     <Alert variant="default" className="border-warning/40">
                         <AlertCircle className="size-4 text-warning-text" />
                         <AlertTitle>
@@ -156,11 +154,12 @@ export function GameForm({
                             placeholder={t(
                                 'developers.games.form.name.placeholder',
                             )}
-                            aria-invalid={
-                                errors.name !== undefined || undefined
-                            }
+                            {...invalidProps('game-name', errors.name)}
                         />
-                        <InputError message={errors.name} />
+                        <InputError
+                            id="game-name-error"
+                            message={errors.name}
+                        />
                     </div>
 
                     <div className="grid gap-2">
@@ -175,19 +174,26 @@ export function GameForm({
                             }
                             rows={6}
                             required
-                            maxLength={2000}
+                            maxLength={MAX_DESCRIPTION}
                             disabled={isLocked}
                             placeholder={t(
                                 'developers.games.form.description.placeholder',
                             )}
-                            aria-invalid={
-                                errors.description !== undefined || undefined
-                            }
+                            {...invalidProps(
+                                'game-description',
+                                errors.description,
+                            )}
                         />
-                        <p className="text-xs text-muted-foreground">
-                            {t('developers.games.form.description.hint')}
-                        </p>
-                        <InputError message={errors.description} />
+                        <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+                            <p>{t('developers.games.form.description.hint')}</p>
+                            <span className="tabular-nums">
+                                {data.description.length}/{MAX_DESCRIPTION}
+                            </span>
+                        </div>
+                        <InputError
+                            id="game-description-error"
+                            message={errors.description}
+                        />
                     </div>
                 </Section>
 
@@ -214,10 +220,10 @@ export function GameForm({
                         </span>
                         <NativeSelect
                             id="game-app"
-                            aria-invalid={
-                                errors.registered_app_id !== undefined ||
-                                undefined
-                            }
+                            {...invalidProps(
+                                'game-app',
+                                errors.registered_app_id,
+                            )}
                             placeholder={t(
                                 'developers.games.form.app.empty_option',
                             )}
@@ -227,8 +233,7 @@ export function GameForm({
                                     : ''
                             }
                             onChange={(e) =>
-                                onChange(
-                                    'registered_app_id',
+                                selectApp(
                                     e.target.value
                                         ? Number(e.target.value)
                                         : null,
@@ -240,13 +245,15 @@ export function GameForm({
                                 label: app.is_active
                                     ? app.name
                                     : `${app.name} — ${t('developers.dashboard.index.status.paused')}`,
-                                disabled: !app.is_active,
                             }))}
                         />
                         <p className="text-xs text-muted-foreground">
                             {t('developers.games.form.app.hint')}
                         </p>
-                        <InputError message={errors.registered_app_id} />
+                        <InputError
+                            id="game-app-error"
+                            message={errors.registered_app_id}
+                        />
                     </div>
 
                     <div className="grid gap-2">
@@ -266,10 +273,7 @@ export function GameForm({
                             value={data.embed_url}
                             onChange={(next) => onChange('embed_url', next)}
                             disabled={isLocked}
-                            invalid={errors.embed_url !== undefined}
-                            pathPlaceholder={t(
-                                'developers.games.form.embed_url.path_placeholder',
-                            )}
+                            error={errors.embed_url}
                         />
                         <p className="text-xs text-muted-foreground">
                             {selectedApp
@@ -278,11 +282,14 @@ export function GameForm({
                                       'developers.games.form.embed_url.no_app_hint',
                                   )}
                         </p>
-                        <InputError message={errors.embed_url} />
+                        <InputError
+                            id="game-embed-url-error"
+                            message={errors.embed_url}
+                        />
 
                         <Alert>
                             <AlertCircle className="size-4" aria-hidden />
-                            <AlertTitle>
+                            <AlertTitle className="line-clamp-none">
                                 {t(
                                     'developers.games.form.embed_url.iframe_warning.title',
                                 )}
@@ -378,14 +385,18 @@ export function GameForm({
                             disabled={isLocked}
                             placeholder="https://cdn.mi-app.com/cover.jpg"
                             className="font-mono text-sm"
-                            aria-invalid={
-                                errors.cover_image !== undefined || undefined
-                            }
+                            {...invalidProps(
+                                'game-cover-image',
+                                errors.cover_image,
+                            )}
                         />
                         <p className="text-xs text-muted-foreground">
                             {t('developers.games.form.cover_image.hint')}
                         </p>
-                        <InputError message={errors.cover_image} />
+                        <InputError
+                            id="game-cover-image-error"
+                            message={errors.cover_image}
+                        />
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -400,16 +411,20 @@ export function GameForm({
                                 onChange={(event) =>
                                     onChange('release_date', event.target.value)
                                 }
+                                max={toDateInputValue(new Date())}
                                 disabled={isLocked}
-                                aria-invalid={
-                                    errors.release_date !== undefined ||
-                                    undefined
-                                }
+                                {...invalidProps(
+                                    'game-release-date',
+                                    errors.release_date,
+                                )}
                             />
                             <p className="text-xs text-muted-foreground">
                                 {t('developers.games.form.release_date.hint')}
                             </p>
-                            <InputError message={errors.release_date} />
+                            <InputError
+                                id="game-release-date-error"
+                                message={errors.release_date}
+                            />
                         </div>
 
                         <div className="grid gap-2">
@@ -426,18 +441,22 @@ export function GameForm({
                                 }
                                 autoComplete="off"
                                 spellCheck={false}
-                                maxLength={255}
+                                maxLength={500}
                                 disabled={isLocked}
                                 placeholder="https://github.com/org/game"
                                 className="font-mono text-sm"
-                                aria-invalid={
-                                    errors.repo_url !== undefined || undefined
-                                }
+                                {...invalidProps(
+                                    'game-repo-url',
+                                    errors.repo_url,
+                                )}
                             />
                             <p className="text-xs text-muted-foreground">
                                 {t('developers.games.form.repo_url.hint')}
                             </p>
-                            <InputError message={errors.repo_url} />
+                            <InputError
+                                id="game-repo-url-error"
+                                message={errors.repo_url}
+                            />
                         </div>
                     </div>
                 </Section>
@@ -451,25 +470,22 @@ export function GameForm({
                     <ChipGroup
                         legend={t('developers.games.form.categories.label')}
                         hint={t('developers.games.form.categories.hint')}
-                        counter={`${data.category_ids.length}/${MAX_CATEGORIES}`}
+                        max={MAX_CATEGORIES}
                         options={categories}
                         selected={data.category_ids}
-                        onToggle={toggleCategory}
+                        onChange={(next) => onChange('category_ids', next)}
                         fieldPrefix="category"
                         disabled={isLocked}
-                        error={
-                            errors.category_ids ??
-                            errors['category_ids.0' as keyof typeof errors]
-                        }
+                        error={errors.category_ids}
                     />
 
                     <ChipGroup
                         legend={t('developers.games.form.developers.label')}
                         hint={t('developers.games.form.developers.hint')}
-                        counter={`${data.developer_ids.length}/${MAX_DEVELOPERS}`}
+                        max={MAX_DEVELOPERS}
                         options={developerOptions}
                         selected={data.developer_ids}
-                        onToggle={toggleDeveloper}
+                        onChange={(next) => onChange('developer_ids', next)}
                         fieldPrefix="developer"
                         disabled={isLocked}
                         error={errors.developer_ids}
@@ -482,11 +498,9 @@ export function GameForm({
                                 aria-hidden
                             />
                             <p className="text-muted-foreground">
-                                <span className="font-medium text-foreground">
-                                    {ownProfile.name}
-                                </span>{' '}
                                 {t(
                                     'developers.games.form.developers.own_profile_notice',
+                                    { name: ownProfile.name },
                                 )}
                             </p>
                         </div>
@@ -515,25 +529,19 @@ export function GameForm({
                 </Section>
 
                 <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                        type="submit"
-                        disabled={isLocked || (mode === 'create' && !hasApps)}
-                    >
+                    <Button type="submit" disabled={isLocked}>
                         {processing
                             ? t('developers.form.submitting')
                             : submitLabel}
                     </Button>
-                    {onReset && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={onReset}
-                            disabled={isLocked}
-                        >
-                            {t('developers.form.reset')}
-                        </Button>
-                    )}
-                    {secondary}
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={onReset}
+                        disabled={isLocked || !isDirty}
+                    >
+                        {t('developers.form.reset')}
+                    </Button>
                 </div>
             </div>
 
@@ -580,10 +588,10 @@ function Section({ title, description, children }: SectionProps) {
 type ChipGroupProps = {
     legend: string;
     hint: string;
-    counter: string;
+    max: number;
     options: readonly { id: number; name: string; slug: string }[];
     selected: readonly number[];
-    onToggle: (id: number) => void;
+    onChange: (next: number[]) => void;
     fieldPrefix: string;
     disabled: boolean;
     error?: string;
@@ -592,29 +600,52 @@ type ChipGroupProps = {
 function ChipGroup({
     legend,
     hint,
-    counter,
+    max,
     options,
     selected,
-    onToggle,
+    onChange,
     fieldPrefix,
     disabled,
     error,
 }: ChipGroupProps) {
+    const { t } = useTranslation();
+    const isFull = selected.length >= max;
+    const errorId = `${fieldPrefix}-error`;
+
+    const toggle = (id: number): void =>
+        onChange(
+            selected.includes(id)
+                ? selected.filter((existing) => existing !== id)
+                : [...selected, id],
+        );
+
     return (
-        <fieldset className="space-y-2" disabled={disabled}>
+        <fieldset
+            className="space-y-2"
+            disabled={disabled}
+            data-invalid={error !== undefined || undefined}
+            aria-describedby={error !== undefined ? errorId : undefined}
+        >
             <div className="flex items-baseline justify-between gap-2">
                 <legend className="text-sm font-medium">{legend}</legend>
-                <span className="text-xs text-muted-foreground">{counter}</span>
+                <span
+                    role="status"
+                    className="text-right text-xs text-muted-foreground"
+                >
+                    {selected.length}/{max}
+                    {isFull && ` · ${t('developers.form.max_reached')}`}
+                </span>
             </div>
             <p className="text-xs text-muted-foreground">{hint}</p>
             {options.length === 0 ? (
-                <p className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                    —
+                <p className="rounded-control border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                    {t('developers.form.no_options')}
                 </p>
             ) : (
                 <ul className="flex flex-wrap gap-2">
                     {options.map((option) => {
                         const checked = selected.includes(option.id);
+                        const isBlocked = disabled || (isFull && !checked);
                         const id = `${fieldPrefix}-${option.id}`;
                         return (
                             <li key={option.id}>
@@ -625,15 +656,16 @@ function ChipGroup({
                                         checked
                                             ? 'border-primary bg-surface-sunken text-primary'
                                             : 'border-border bg-card text-muted-foreground hover:bg-muted',
-                                        disabled &&
+                                        isBlocked &&
                                             'cursor-not-allowed opacity-60',
                                     )}
                                 >
                                     <Checkbox
                                         id={id}
                                         checked={checked}
+                                        disabled={isBlocked}
                                         onCheckedChange={() =>
-                                            onToggle(option.id)
+                                            toggle(option.id)
                                         }
                                         className="size-3.5"
                                     />
@@ -644,7 +676,7 @@ function ChipGroup({
                     })}
                 </ul>
             )}
-            <InputError message={error} />
+            <InputError id={errorId} message={error} />
         </fieldset>
     );
 }

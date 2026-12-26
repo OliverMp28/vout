@@ -1,11 +1,12 @@
 import { Plus, X } from 'lucide-react';
+import { useState } from 'react';
 import { InfoHint } from '@/components/developers/info-hint';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useTranslation } from '@/hooks/use-translation';
-import { cn } from '@/lib/utils';
+import { invalidProps } from '@/lib/form-errors';
 
 type DynamicUrlListProps = {
     id: string;
@@ -31,6 +32,11 @@ type DynamicUrlListProps = {
      */
     fieldName: string;
     /**
+     * Índice que tiene la primera fila en el request, si la lista es solo
+     * una parte del campo (el primer dominio se pide aparte al crear la app).
+     */
+    errorOffset?: number;
+    /**
      * Tope de entradas. El botón "añadir" queda deshabilitado al alcanzarlo.
      */
     max?: number;
@@ -39,17 +45,6 @@ type DynamicUrlListProps = {
      * un input visible aunque el usuario intente quitar todos).
      */
     requireAtLeastOne?: boolean;
-    /**
-     * `type="text"` por defecto: la validación de URL la hace el backend
-     * (`PortableUrl`/`PortableOrigin`), que acepta `http://localhost:PUERTO`
-     * en dev. El nativo `type="url"` rechaza esos hosts en algunos navegadores
-     * antes de que el servidor pueda decidir.
-     */
-    inputType?: 'url' | 'text';
-    /**
-     * `autoComplete` del input. `off` por defecto.
-     */
-    autoComplete?: string;
     disabled?: boolean;
 };
 
@@ -71,17 +66,21 @@ export function DynamicUrlList({
     onChange,
     errors,
     fieldName,
+    errorOffset = 0,
     max = 10,
     requireAtLeastOne = true,
-    inputType = 'text',
-    autoComplete = 'off',
     disabled = false,
 }: DynamicUrlListProps) {
     const { t } = useTranslation();
 
     const entries = values.length === 0 && requireAtLeastOne ? [''] : values;
     const canAdd = !disabled && entries.length < max;
-    const rootError = errors?.[fieldName];
+    // Con `errorOffset` el error general ya lo enseña el campo principal.
+    const rootError = errorOffset === 0 ? errors?.[fieldName] : undefined;
+    const rootErrorId = `${id}-error`;
+
+    // Fila recién añadida: nace con el foco para poder escribir sin más clics.
+    const [addedIndex, setAddedIndex] = useState<number | null>(null);
 
     const updateAt = (index: number, next: string): void => {
         const copy = [...entries];
@@ -102,6 +101,7 @@ export function DynamicUrlList({
         if (!canAdd) {
             return;
         }
+        setAddedIndex(entries.length);
         onChange([...entries, '']);
     };
 
@@ -127,36 +127,37 @@ export function DynamicUrlList({
 
             <ul className="space-y-2">
                 {entries.map((value, index) => {
-                    const itemError = errors?.[`${fieldName}.${index}`];
+                    const itemError =
+                        errors?.[`${fieldName}.${index + errorOffset}`];
                     const inputId = `${id}-${index}`;
+                    const errorProps =
+                        rootError !== undefined && index === 0
+                            ? invalidProps(id, rootError)
+                            : invalidProps(inputId, itemError);
                     return (
                         <li key={inputId} className="space-y-1">
                             <div className="flex items-start gap-2">
                                 <Input
                                     id={inputId}
-                                    type={inputType}
+                                    type="text"
                                     inputMode="url"
-                                    autoComplete={autoComplete}
+                                    autoComplete="off"
+                                    autoFocus={index === addedIndex}
                                     spellCheck={false}
+                                    maxLength={255}
+                                    aria-label={
+                                        index > 0
+                                            ? `${label} ${index + 1}`
+                                            : undefined
+                                    }
                                     value={value}
                                     onChange={(event) =>
                                         updateAt(index, event.target.value)
                                     }
                                     placeholder={placeholder}
                                     disabled={disabled}
-                                    aria-invalid={
-                                        itemError !== undefined || undefined
-                                    }
-                                    aria-describedby={
-                                        itemError !== undefined
-                                            ? `${inputId}-error`
-                                            : undefined
-                                    }
-                                    className={cn(
-                                        'font-mono text-sm',
-                                        itemError !== undefined &&
-                                            'border-destructive focus-visible:ring-destructive',
-                                    )}
+                                    className="font-mono text-sm"
+                                    {...errorProps}
                                 />
                                 <Button
                                     type="button"
@@ -169,39 +170,34 @@ export function DynamicUrlList({
                                             entries.length === 1 &&
                                             value === '')
                                     }
-                                    aria-label={t(
-                                        'developers.form.remove_entry',
-                                    )}
+                                    aria-label={`${t('developers.form.remove_entry')}: ${label} ${index + 1}`}
                                     className="mt-0 shrink-0"
                                 >
                                     <X className="size-4" aria-hidden />
                                 </Button>
                             </div>
-                            {itemError !== undefined && (
-                                <InputError
-                                    id={`${inputId}-error`}
-                                    message={itemError}
-                                />
-                            )}
+                            <InputError
+                                id={`${inputId}-error`}
+                                message={itemError}
+                            />
                         </li>
                     );
                 })}
             </ul>
 
-            <div className="flex items-center justify-between gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={add}
-                    disabled={!canAdd}
-                    className="gap-1.5"
-                >
-                    <Plus className="size-4" aria-hidden />
-                    {t('developers.form.add_entry')}
-                </Button>
-                {rootError !== undefined && <InputError message={rootError} />}
-            </div>
+            <InputError id={rootErrorId} message={rootError} />
+
+            <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={add}
+                disabled={!canAdd}
+                className="gap-1.5"
+            >
+                <Plus className="size-4" aria-hidden />
+                {t('developers.form.add_entry')}
+            </Button>
         </div>
     );
 }
