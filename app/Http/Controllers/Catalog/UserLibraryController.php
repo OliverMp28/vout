@@ -20,6 +20,7 @@ class UserLibraryController extends Controller
         $user = $request->user();
 
         $games = $user->games()
+            ->active()
             ->wherePivot('is_favorite', true)
             ->with('categories:id,name,slug')
             ->withPivot('is_favorite', 'is_saved', 'play_count', 'best_score', 'last_played_at')
@@ -41,6 +42,7 @@ class UserLibraryController extends Controller
         $user = $request->user();
 
         $games = $user->games()
+            ->active()
             ->wherePivot('is_saved', true)
             ->with('categories:id,name,slug')
             ->withPivot('is_favorite', 'is_saved', 'play_count', 'best_score', 'last_played_at')

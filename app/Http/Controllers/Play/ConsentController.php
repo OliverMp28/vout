@@ -29,7 +29,7 @@ class ConsentController extends Controller
         GameSessionTokenIssuer $sessions,
         OAuthConsentRecorder $consents,
     ): RedirectResponse {
-        abort_if(! $game->is_active, 404);
+        abort_if(! $game->isAvailable(), 404);
 
         $user = $request->user();
 

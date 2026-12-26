@@ -170,11 +170,28 @@ class Game extends Model
     }
 
     /**
-     * Scope: solo juegos activos (visibles en el catálogo).
+     * Scope: solo juegos disponibles en el portal. Los de una app pausada o
+     * suspendida no lo están (ver `isAvailable()`).
      */
     public function scopeActive(Builder $query): Builder
     {
-        return $query->where('is_active', true);
+        return $query
+            ->where('games.is_active', true)
+            ->whereDoesntHave('registeredApp', fn (Builder $app): Builder => $app
+                ->where(fn (Builder $q): Builder => $q
+                    ->where('is_active', false)
+                    ->orWhereNotNull('suspended_at')));
+    }
+
+    /**
+     * Indica si el juego se puede ver y jugar en el portal: está activo y su
+     * app, si tiene, no está pausada ni suspendida. Equivale a `active()`.
+     */
+    public function isAvailable(): bool
+    {
+        $app = $this->registeredApp;
+
+        return $this->is_active && ($app === null || ($app->is_active && ! $app->isSuspended()));
     }
 
     /**

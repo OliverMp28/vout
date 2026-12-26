@@ -215,6 +215,7 @@ class DashboardDataService
             ->selectRaw('COALESCE(SUM(CASE WHEN is_favorite THEN 1 ELSE 0 END), 0) AS favorites')
             ->selectRaw('COALESCE(SUM(CASE WHEN is_saved THEN 1 ELSE 0 END), 0) AS saved')
             ->where('user_id', $user->id)
+            ->whereIn('game_id', Game::query()->active()->select('games.id'))
             ->first() ?? (object) ['favorites' => 0, 'saved' => 0];
 
         return [

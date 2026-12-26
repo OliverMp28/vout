@@ -18,7 +18,7 @@ class SignInController extends Controller
 {
     public function __invoke(Request $request, Game $game): RedirectResponse
     {
-        abort_if(! $game->is_active, 404);
+        abort_if(! $game->isAvailable(), 404);
 
         if ($request->user() !== null) {
             return to_route('play.show', $game);

@@ -36,7 +36,7 @@ class SessionTokenController extends Controller
         Game $game,
         GameSessionTokenIssuer $sessions,
     ): JsonResponse {
-        abort_if(! $game->is_active, Response::HTTP_NOT_FOUND);
+        abort_if(! $game->isAvailable(), Response::HTTP_NOT_FOUND);
 
         $user = $request->user();
 

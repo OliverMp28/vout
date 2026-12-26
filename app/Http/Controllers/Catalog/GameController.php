@@ -52,7 +52,7 @@ class GameController extends Controller
      */
     public function show(Game $game): Response
     {
-        abort_if(! $game->is_active, 404);
+        abort_if(! $game->isAvailable(), 404);
 
         $game->load(['categories:id,name,slug', 'developers:id,name,slug,logo_url,website_url,bio']);
 

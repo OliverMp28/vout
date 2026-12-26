@@ -42,12 +42,12 @@ class PlayController extends Controller
     /**
      * Muestra la página de juego embebido con iFrame.
      *
-     * Solo juegos activos son accesibles. Los inactivos devuelven 404
+     * Solo juegos disponibles (`Game::isAvailable()`). El resto devuelve 404
      * para no revelar su existencia a través del portal.
      */
     public function show(Request $request, Game $game): Response|RedirectResponse
     {
-        abort_if(! $game->is_active, 404);
+        abort_if(! $game->isAvailable(), 404);
 
         $user = $request->user();
         $requirement = $game->account_requirement;

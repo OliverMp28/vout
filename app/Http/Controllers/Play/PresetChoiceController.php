@@ -19,7 +19,7 @@ class PresetChoiceController extends Controller
 {
     public function update(UpdatePresetChoiceRequest $request, Game $game): Response
     {
-        abort_if(! $game->is_active, 404);
+        abort_if(! $game->isAvailable(), 404);
 
         // La fila de `game_user` puede no existir aún: la crea el job que
         // cuenta la partida, después de la respuesta. Sin tocar el resto.
