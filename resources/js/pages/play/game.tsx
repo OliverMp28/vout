@@ -9,6 +9,10 @@
  *  - El juego ocupa todo el ancho que cabe sin pasarse del alto de la
  *    pantalla. El control facial va detrás del botón "Control facial" de la
  *    cabecera, y solo en juegos que reciben los controles de Vout.
+ *  - Pantallas pequeñas (`compact`, ver `use-play-layout.ts`): el juego recibe
+ *    toda la ventana menos una barra fina del portal, que va arriba o, con el
+ *    móvil tumbado (`rail`), a un lado. Así el juego se adapta como si se
+ *    abriera solo, sea vertical o apaisado.
  *  - Desktop ≥ lg: el panel es una columna a la derecha que empuja al juego
  *    (no lo tapa). Sale abierto para quien juega con la cámara y se recuerda
  *    cómo lo deja cada usuario.
@@ -35,7 +39,7 @@ import { CursorOverlay } from '@/components/play/cursor-overlay';
 import type { CursorOverlayHandle } from '@/components/play/cursor-overlay';
 import { EngineOverlay } from '@/components/play/engine-overlay';
 import { FullscreenToolbar } from '@/components/play/fullscreen-toolbar';
-import { GuestNotice } from '@/components/play/guest-notice';
+import { GuestNotice, GuestNoticeLink } from '@/components/play/guest-notice';
 import type { GuestNoticeReason } from '@/components/play/guest-notice';
 import { NowPlayingHeader } from '@/components/play/now-playing-header';
 import { PlayToolbar } from '@/components/play/play-toolbar';
@@ -52,9 +56,9 @@ import { FaceMeshView } from '@/components/vision/face-mesh-view';
 import { useFullscreen } from '@/hooks/use-fullscreen';
 import type { GameSessionPayload } from '@/hooks/use-game-session';
 import { useWarmEngineState } from '@/hooks/use-gesture-engine';
-import { useIsDesktop } from '@/hooks/use-is-desktop';
 import { useMascotContext } from '@/hooks/use-mascot-context';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { usePlayLayout } from '@/hooks/use-play-layout';
 import { usePlayOrchestrator } from '@/hooks/use-play-orchestrator';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
@@ -167,8 +171,11 @@ export default function PlayGame({
     const { t } = useTranslation();
     const { auth } = usePage<PlayPageProps>().props;
     const user = auth.user;
-    const isDesktop = useIsDesktop();
+    const layout = usePlayLayout();
+    const isDesktop = layout === 'desktop';
+    // La hoja del panel sale por abajo (para el pulgar) si hay alto para ello.
     const isMobile = useIsMobile();
+    const sheetFromBottom = isMobile && layout !== 'rail';
 
     // Qué se ofrece del control facial a este usuario en este juego. Un
     // invitado tiene los valores por defecto y no se le guarda nada.
@@ -454,7 +461,7 @@ export default function PlayGame({
     );
 
     return (
-        <AppLayout>
+        <AppLayout variant="stage">
             <Head title={game.name} />
 
             {/* Enlace de salto para usuarios de teclado — visualmente oculto, visible al recibir foco */}
@@ -465,262 +472,293 @@ export default function PlayGame({
                 {t('play.skip_to_game')}
             </a>
 
-            <NowPlayingHeader
-                gameName={game.name}
-                gameDescription={game.description}
-                toolbar={
-                    <PlayToolbar
-                        mode={mode}
-                        panelOpen={panelVisible}
-                        panelId={isDesktop ? DESKTOP_PANEL_ID : SHEET_PANEL_ID}
-                        onTogglePanel={handleTogglePanel}
-                        cameraStatus={cameraStatus}
-                        onFullscreen={
-                            fullscreen.supported ? fullscreen.toggle : null
-                        }
-                    />
-                }
-            />
-
-            {guestNotice && (
-                <GuestNotice reason={guestNotice} gameSlug={game.slug} />
-            )}
-
-            {/* Panel en tablet/móvil: hoja (en móvil sale por abajo, para el pulgar) */}
-            {mode.cameraAvailable && !isDesktop && (
-                <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-                    <SheetContent
-                        id={SHEET_PANEL_ID}
-                        side={isMobile ? 'bottom' : 'right'}
-                        className={
-                            isMobile
-                                ? 'max-h-[85vh] rounded-t-2xl border-t-border/60 bg-card/95'
-                                : 'w-full border-l-border/60 bg-card/95 sm:max-w-sm'
-                        }
-                    >
-                        <SheetHeader className="border-b border-border/50 pb-4">
-                            <SheetTitle className="text-lg tracking-tight">
-                                {t('play.panel.title')}
-                            </SheetTitle>
-                            <SheetDescription className="text-xs">
-                                {t('play.panel.title_hint')}
-                            </SheetDescription>
-                        </SheetHeader>
-                        <div className="overflow-y-auto px-4 pt-2 pb-6">
-                            {panelContent}
-                        </div>
-                    </SheetContent>
-                </Sheet>
-            )}
-
-            {/* Layout principal: el juego y, si está abierto, el panel */}
-            <div
-                className={cn(
-                    'grid gap-5',
-                    showDesktopPanel && 'grid-cols-[minmax(0,1fr)_340px]',
-                )}
-            >
-                {/* ── Escenario: el juego, centrado y sin pasarse del alto ─── */}
-                <div
-                    id={STAGE_ID}
-                    data-fullscreen={fullscreen.active || undefined}
-                    className={cn(
-                        'relative min-w-0',
-                        // A pantalla completa: el juego y, a su lado (nunca
-                        // encima de sus botones), la barra del portal.
-                        fullscreen.active && 'flex items-center bg-media',
-                    )}
-                >
-                    {/* ── Contenedor del iframe ───────────────────────────────── */}
-                    <div
-                        id="game-frame"
-                        data-engine-status={engine.status}
-                        data-engine-runtime={warmEngineState}
-                        data-handshake-status={handshake.status}
-                        data-suggested-preset={suggestedPreset ?? ''}
-                        data-preset-choice={activeGamePreset ?? 'own'}
-                        className={cn(
-                            'group relative mx-auto aspect-video w-full overflow-hidden bg-media transition-[border-color,box-shadow] duration-200',
-                            fullscreen.active
-                                ? 'max-w-[calc(100dvh*16/9)] min-w-0 flex-1'
-                                : 'max-w-[calc((100dvh-13rem)*16/9)] rounded-media border',
-                            !fullscreen.active &&
-                                // Con la cámara mandando, el borde se enciende
-                                // con la señal.
-                                (engine.status === 'running'
-                                    ? 'border-signal-edge shadow-[0_0_0_1px_var(--signal-edge)]'
-                                    : 'border-border shadow-surface'),
-                        )}
-                    >
-                        {/* Esqueleto neutro mientras esperamos el READY del juego */}
-                        {handshake.status === 'waiting' && (
-                            <div
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-0 z-10"
-                            >
-                                <div className="iframe-shimmer absolute inset-0" />
-                            </div>
-                        )}
-
-                        <iframe
-                            ref={iframeRef}
-                            src={game.embed_url}
-                            title={game.name}
-                            aria-label={t('play.iframe.aria_label', {
-                                game: game.name,
-                            })}
-                            sandbox="allow-scripts allow-same-origin allow-orientation-lock"
-                            allow="autoplay; fullscreen; clipboard-write; web-share"
-                            className={cn(
-                                'absolute inset-0 size-full border-0 transition-opacity duration-700 ease-out',
-                                handshake.status === 'connected'
-                                    ? 'opacity-100'
-                                    : 'opacity-0',
-                            )}
-                        />
-
-                        {/* Cursor de head-tracking (actualización imperativa — sin re-renders React) */}
-                        {headTrackingMode === 'cursor' && (
-                            <CursorOverlay ref={cursorRef} />
-                        )}
-
-                        {/* Overlay debug de Telemetría */}
-                        {showTelemetry && telemetryView && (
-                            <div className="pointer-events-none absolute top-4 left-4 z-50 rounded-control border border-on-media/10 bg-scrim p-3 text-on-media shadow-overlay">
-                                <div className="mb-2 flex items-center justify-between border-b border-on-media/20 pb-1 text-xs font-bold">
-                                    <span>Telemetry</span>
-                                    <span className="ml-4 font-normal opacity-50">
-                                        Ctrl+M to hide
-                                    </span>
-                                </div>
-                                <dl className="mb-2 grid grid-cols-[auto_1fr] gap-x-3 border-b border-on-media/20 pb-1 font-mono text-[10px]">
-                                    {telemetryView.info.map(([name, value]) => (
-                                        <div
-                                            key={name}
-                                            className="contents"
-                                            data-telemetry-info={name}
-                                            data-value={value}
-                                        >
-                                            <dt className="opacity-70">
-                                                {name}
-                                            </dt>
-                                            <dd
-                                                className="max-w-56 truncate"
-                                                title={value}
-                                            >
-                                                {value}
-                                            </dd>
-                                        </div>
-                                    ))}
-                                </dl>
-                                <div className="space-y-1 font-mono text-[10px]">
-                                    {Object.entries(telemetryView.stats)
-                                        .sort()
-                                        .map(([key, stats]) => (
-                                            <div
-                                                key={key}
-                                                className="flex justify-between gap-6"
-                                                data-telemetry-metric={key}
-                                                data-p50={stats.p50}
-                                            >
-                                                <span className="opacity-70">
-                                                    {key}
-                                                </span>
-                                                <span>
-                                                    <span className="opacity-50">
-                                                        p50:
-                                                    </span>{' '}
-                                                    {stats.p50.toFixed(1)}
-                                                    <span className="ml-1 opacity-50">
-                                                        avg:
-                                                    </span>{' '}
-                                                    {stats.avg.toFixed(1)}
-                                                </span>
-                                            </div>
-                                        ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Cámara en miniatura cuando el panel no se ve */}
-                        {cameraPreviewSlot === 'stage' &&
-                            !fullscreen.active && (
-                                <CameraThumbnail
-                                    engine={engine}
-                                    onHide={() => handleTogglePreview(false)}
+            <div className="compact:flex compact:min-h-0 compact:flex-1 compact:flex-col rail:flex-row">
+                <NowPlayingHeader
+                    gameName={game.name}
+                    gameDescription={game.description}
+                    toolbar={
+                        <>
+                            <PlayToolbar
+                                mode={mode}
+                                panelOpen={panelVisible}
+                                panelId={
+                                    isDesktop
+                                        ? DESKTOP_PANEL_ID
+                                        : SHEET_PANEL_ID
+                                }
+                                onTogglePanel={handleTogglePanel}
+                                cameraStatus={cameraStatus}
+                                onFullscreen={
+                                    fullscreen.supported
+                                        ? fullscreen.toggle
+                                        : null
+                                }
+                            />
+                            {guestNotice && (
+                                <GuestNoticeLink
+                                    reason={guestNotice}
+                                    gameSlug={game.slug}
                                 />
                             )}
+                        </>
+                    }
+                />
 
-                        {stageNotice && (
-                            <StageNotice
-                                key={stageNotice}
-                                kind={stageNotice}
-                                remaining={autostart.remaining}
-                                onActivate={handleToggleEngine}
-                                onDismiss={
-                                    stageNotice === 'hidden-stop'
-                                        ? dismissHiddenStop
-                                        : autostart.dismiss
-                                }
-                                onDone={focusGame}
-                            />
+                {guestNotice && (
+                    <GuestNotice reason={guestNotice} gameSlug={game.slug} />
+                )}
+
+                {/* Panel en tablet/móvil: hoja (en móvil sale por abajo, para el pulgar) */}
+                {mode.cameraAvailable && !isDesktop && (
+                    <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+                        <SheetContent
+                            id={SHEET_PANEL_ID}
+                            side={sheetFromBottom ? 'bottom' : 'right'}
+                            className={
+                                sheetFromBottom
+                                    ? 'max-h-[85dvh] rounded-t-2xl border-t-border/60 bg-card/95'
+                                    : 'w-full border-l-border/60 bg-card/95 sm:max-w-sm'
+                            }
+                        >
+                            <SheetHeader className="border-b border-border/50 pb-4 rail:py-3">
+                                <SheetTitle className="text-lg tracking-tight">
+                                    {t('play.panel.title')}
+                                </SheetTitle>
+                                <SheetDescription className="text-xs rail:sr-only">
+                                    {t('play.panel.title_hint')}
+                                </SheetDescription>
+                            </SheetHeader>
+                            <div className="min-h-0 overflow-y-auto px-4 pt-2 pb-6">
+                                {panelContent}
+                            </div>
+                        </SheetContent>
+                    </Sheet>
+                )}
+
+                {/* Layout principal: el juego y, si está abierto, el panel */}
+                <div
+                    className={cn(
+                        'grid gap-5 compact:flex compact:min-h-0 compact:min-w-0 compact:flex-1 compact:gap-0',
+                        showDesktopPanel && 'grid-cols-[minmax(0,1fr)_340px]',
+                    )}
+                >
+                    {/* ── Escenario: el juego, centrado y sin pasarse del alto ─── */}
+                    <div
+                        id={STAGE_ID}
+                        data-fullscreen={fullscreen.active || undefined}
+                        className={cn(
+                            'relative min-w-0 compact:flex compact:min-h-0 compact:flex-1',
+                            // A pantalla completa: el juego y, a su lado (nunca
+                            // encima de sus botones), la barra del portal.
+                            fullscreen.active &&
+                                'flex items-center bg-media compact:flex-col rail:flex-row',
                         )}
+                    >
+                        {/* ── Contenedor del iframe ───────────────────────────────── */}
+                        <div
+                            id="game-frame"
+                            data-engine-status={engine.status}
+                            data-engine-runtime={warmEngineState}
+                            data-handshake-status={handshake.status}
+                            data-suggested-preset={suggestedPreset ?? ''}
+                            data-preset-choice={activeGamePreset ?? 'own'}
+                            className={cn(
+                                'group relative mx-auto aspect-video w-full overflow-hidden bg-media transition-[border-color,box-shadow] duration-200',
+                                // En pantallas pequeñas, todo el hueco: el 16:9
+                                // dejaría una tira en la que no cabe un menú.
+                                'compact:aspect-auto compact:h-full compact:min-h-0 compact:max-w-none compact:flex-1 compact:rounded-none compact:border-0 compact:shadow-none',
+                                fullscreen.active
+                                    ? 'max-w-[calc(100dvh*16/9)] min-w-0 flex-1'
+                                    : 'rounded-media border',
+                                // Entero en la ventana, sin bajar: lo que
+                                // ocupan la cabecera y, si está, el aviso.
+                                !fullscreen.active &&
+                                    (guestNotice
+                                        ? 'max-w-[calc((100dvh-17rem)*16/9)]'
+                                        : 'max-w-[calc((100dvh-13rem)*16/9)]'),
+                                !fullscreen.active &&
+                                    // Con la cámara mandando, el borde se enciende
+                                    // con la señal.
+                                    (engine.status === 'running'
+                                        ? 'border-signal-edge shadow-[0_0_0_1px_var(--signal-edge)]'
+                                        : 'border-border shadow-surface'),
+                            )}
+                        >
+                            {/* Esqueleto neutro mientras esperamos el READY del juego */}
+                            {handshake.status === 'waiting' && (
+                                <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 z-10"
+                                >
+                                    <div className="iframe-shimmer absolute inset-0" />
+                                </div>
+                            )}
 
-                        <EngineOverlay
-                            engineStatus={engine.status}
-                            handshakeStatus={handshake.status}
-                            errorMessage={errorMessage}
-                            onRetry={handleToggleEngine}
-                            onRetryGame={handleRetryGame}
-                        />
-                    </div>
+                            <iframe
+                                ref={iframeRef}
+                                src={game.embed_url}
+                                title={game.name}
+                                aria-label={t('play.iframe.aria_label', {
+                                    game: game.name,
+                                })}
+                                sandbox="allow-scripts allow-same-origin allow-orientation-lock"
+                                allow="autoplay; fullscreen; clipboard-write; web-share"
+                                className={cn(
+                                    'absolute inset-0 size-full border-0 transition-opacity duration-700 ease-out',
+                                    handshake.status === 'connected'
+                                        ? 'opacity-100'
+                                        : 'opacity-0',
+                                )}
+                            />
 
-                    {/* Sin control facial no hay nada que mostrar: el juego ocupa
-                        toda la pantalla y se sale con Esc. */}
-                    {fullscreen.active && mode.cameraAvailable && (
-                        <FullscreenToolbar
-                            onExit={fullscreen.exit}
-                            cameraStatus={{
-                                ...cameraStatus,
-                                quickActivate: mode.quickActivate,
-                                tone: 'overlay',
-                            }}
-                            thumbnail={
-                                cameraPreviewSlot === 'stage' ? (
+                            {/* Cursor de head-tracking (actualización imperativa — sin re-renders React) */}
+                            {headTrackingMode === 'cursor' && (
+                                <CursorOverlay ref={cursorRef} />
+                            )}
+
+                            {/* Overlay debug de Telemetría */}
+                            {showTelemetry && telemetryView && (
+                                <div className="pointer-events-none absolute top-4 left-4 z-50 rounded-control border border-on-media/10 bg-scrim p-3 text-on-media shadow-overlay">
+                                    <div className="mb-2 flex items-center justify-between border-b border-on-media/20 pb-1 text-xs font-bold">
+                                        <span>Telemetry</span>
+                                        <span className="ml-4 font-normal opacity-50">
+                                            Ctrl+M to hide
+                                        </span>
+                                    </div>
+                                    <dl className="mb-2 grid grid-cols-[auto_1fr] gap-x-3 border-b border-on-media/20 pb-1 font-mono text-[10px]">
+                                        {telemetryView.info.map(
+                                            ([name, value]) => (
+                                                <div
+                                                    key={name}
+                                                    className="contents"
+                                                    data-telemetry-info={name}
+                                                    data-value={value}
+                                                >
+                                                    <dt className="opacity-70">
+                                                        {name}
+                                                    </dt>
+                                                    <dd
+                                                        className="max-w-56 truncate"
+                                                        title={value}
+                                                    >
+                                                        {value}
+                                                    </dd>
+                                                </div>
+                                            ),
+                                        )}
+                                    </dl>
+                                    <div className="space-y-1 font-mono text-[10px]">
+                                        {Object.entries(telemetryView.stats)
+                                            .sort()
+                                            .map(([key, stats]) => (
+                                                <div
+                                                    key={key}
+                                                    className="flex justify-between gap-6"
+                                                    data-telemetry-metric={key}
+                                                    data-p50={stats.p50}
+                                                >
+                                                    <span className="opacity-70">
+                                                        {key}
+                                                    </span>
+                                                    <span>
+                                                        <span className="opacity-50">
+                                                            p50:
+                                                        </span>{' '}
+                                                        {stats.p50.toFixed(1)}
+                                                        <span className="ml-1 opacity-50">
+                                                            avg:
+                                                        </span>{' '}
+                                                        {stats.avg.toFixed(1)}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Cámara en miniatura cuando el panel no se ve */}
+                            {cameraPreviewSlot === 'stage' &&
+                                !(fullscreen.active && isDesktop) && (
                                     <CameraThumbnail
-                                        inline
                                         engine={engine}
                                         onHide={() =>
                                             handleTogglePreview(false)
                                         }
                                     />
-                                ) : null
-                            }
-                        />
-                    )}
-                </div>
+                                )}
 
-                {/* ── Panel desktop: columna que empuja al juego ─────────── */}
-                {showDesktopPanel && (
-                    <aside
-                        id={DESKTOP_PANEL_ID}
-                        aria-label={t('play.panel.title')}
-                        className="max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-surface"
-                    >
-                        <div className="relative min-h-full rounded-surface border bg-card p-5 shadow-surface">
-                            {/* Pulso al detectar un gesto: solo se remonta esta capa
-                            (reinicia la animación), no el panel entero. */}
-                            {lastGesture && (
-                                <span
-                                    key={lastGesture}
-                                    aria-hidden="true"
-                                    className="motion-safe:animate-gesture-pulse pointer-events-none absolute inset-0 rounded-surface"
+                            {stageNotice && (
+                                <StageNotice
+                                    key={stageNotice}
+                                    kind={stageNotice}
+                                    remaining={autostart.remaining}
+                                    onActivate={handleToggleEngine}
+                                    onDismiss={
+                                        stageNotice === 'hidden-stop'
+                                            ? dismissHiddenStop
+                                            : autostart.dismiss
+                                    }
+                                    onDone={focusGame}
                                 />
                             )}
-                            {panelContent}
+
+                            <EngineOverlay
+                                engineStatus={engine.status}
+                                handshakeStatus={handshake.status}
+                                errorMessage={errorMessage}
+                                onRetry={handleToggleEngine}
+                                onRetryGame={handleRetryGame}
+                            />
                         </div>
-                    </aside>
-                )}
+
+                        {/* Sin control facial no hay nada que mostrar: el juego ocupa
+                        toda la pantalla y se sale con Esc. */}
+                        {fullscreen.active && mode.cameraAvailable && (
+                            <FullscreenToolbar
+                                onExit={fullscreen.exit}
+                                cameraStatus={{
+                                    ...cameraStatus,
+                                    quickActivate: mode.quickActivate,
+                                    tone: 'overlay',
+                                }}
+                                thumbnail={
+                                    cameraPreviewSlot === 'stage' &&
+                                    isDesktop ? (
+                                        <CameraThumbnail
+                                            inline
+                                            engine={engine}
+                                            onHide={() =>
+                                                handleTogglePreview(false)
+                                            }
+                                        />
+                                    ) : null
+                                }
+                            />
+                        )}
+                    </div>
+
+                    {/* ── Panel desktop: columna que empuja al juego ─────────── */}
+                    {showDesktopPanel && (
+                        <aside
+                            id={DESKTOP_PANEL_ID}
+                            aria-label={t('play.panel.title')}
+                            className="max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-surface"
+                        >
+                            <div className="relative min-h-full rounded-surface border bg-card p-5 shadow-surface">
+                                {/* Pulso al detectar un gesto: solo se remonta esta capa
+                            (reinicia la animación), no el panel entero. */}
+                                {lastGesture && (
+                                    <span
+                                        key={lastGesture}
+                                        aria-hidden="true"
+                                        className="motion-safe:animate-gesture-pulse pointer-events-none absolute inset-0 rounded-surface"
+                                    />
+                                )}
+                                {panelContent}
+                            </div>
+                        </aside>
+                    )}
+                </div>
             </div>
 
             {/* ── Anuncio a11y para cambios de estado del motor ──────────── */}

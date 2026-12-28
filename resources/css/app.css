@@ -7,6 +7,24 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * Página de juego en pantallas pequeñas (mismas condiciones que
+ * `use-play-layout.ts`; deben cambiar juntas):
+ * - `compact`: el juego ocupa la ventana y del portal queda una barra.
+ * - `rail`: móvil tumbado; la barra va a un lado. Siempre es también `compact`.
+ */
+@custom-variant compact {
+    @media (width < 64rem), (height < 32rem) {
+        @slot;
+    }
+}
+
+@custom-variant rail {
+    @media (orientation: landscape) and (height < 32rem) {
+        @slot;
+    }
+}
+
+/*
  * ─── Tipografía ──────────────────────────────────────────────
  * Servidas por Vout (sin Google Fonts: no se comparte la IP del usuario).
  * - Atkinson Hyperlegible Next: la de leer. La diseñó el Braille Institute
@@ -469,6 +487,13 @@
 }
 
 @layer base {
+    /* Con el juego ocupando la ventana, arrastrar el dedo no recarga la página. */
+    html:has([data-shell='stage']) {
+        @variant compact {
+            overscroll-behavior: none;
+        }
+    }
+
     * {
         @apply border-border;
     }

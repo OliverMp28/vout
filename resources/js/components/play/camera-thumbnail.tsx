@@ -35,7 +35,7 @@ export function CameraThumbnail({
             className={
                 inline
                     ? 'relative w-full'
-                    : 'absolute right-3 bottom-3 z-40 w-36 sm:w-44'
+                    : 'absolute right-3 bottom-3 z-40 w-28 sm:w-44 rail:w-28'
             }
         >
             <FaceMeshView

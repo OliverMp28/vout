@@ -8,6 +8,9 @@
  * - En un juego que no los recibe, a quien usa la cámara se le dice por qué
  *   no hay control facial.
  * - "Pantalla completa", para todos (si el navegador lo permite).
+ *
+ * En pantallas pequeñas las teclas crecen a 40 px y pierden el texto que no
+ * cabe (con el móvil tumbado, todo); el nombre sigue para el lector de pantalla.
  */
 
 import { Maximize2, ScanFace } from 'lucide-react';
@@ -42,8 +45,15 @@ export function PlayToolbar({
 }: PlayToolbarProps) {
     const { t } = useTranslation();
 
+    // Con el estado de la cámara al lado, en un móvil no cabe otro texto.
+    const cameraActive =
+        cameraStatus.engineStatus !== 'idle' &&
+        cameraStatus.engineStatus !== 'ready' &&
+        cameraStatus.engineStatus !== 'error';
+    const isCrowded = cameraActive || mode.quickActivate;
+
     return (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 rail:flex-col">
             {mode.showUnsupportedNotice && (
                 <Badge
                     id="play-facial-control-unsupported"
@@ -52,7 +62,9 @@ export function PlayToolbar({
                     className="gap-1.5 py-1 text-muted-foreground"
                 >
                     <ScanFace aria-hidden="true" />
-                    {t('play.toolbar.unsupported')}
+                    <span className="rail:sr-only">
+                        {t('play.toolbar.unsupported')}
+                    </span>
                     <span className="sr-only">
                         {t('play.toolbar.unsupported_hint')}
                     </span>
@@ -75,14 +87,21 @@ export function PlayToolbar({
                         aria-expanded={panelOpen}
                         aria-controls={panelId}
                         className={cn(
-                            'gap-2',
+                            'gap-2 compact:h-10 rail:w-10',
                             // Abierto: la tecla se queda hundida, con la señal.
                             panelOpen &&
                                 'translate-y-(--depth) border-signal-edge bg-signal-soft shadow-none hover:bg-signal-soft',
                         )}
                     >
                         <ScanFace aria-hidden="true" className="size-4" />
-                        <span>{t('play.toolbar.facial_control')}</span>
+                        <span
+                            className={cn(
+                                'rail:sr-only',
+                                isCrowded && 'max-sm:sr-only',
+                            )}
+                        >
+                            {t('play.toolbar.facial_control')}
+                        </span>
                         <span className="sr-only">
                             {panelOpen
                                 ? t('play.panel.close_panel')
@@ -101,10 +120,10 @@ export function PlayToolbar({
                     onClick={onFullscreen}
                     aria-label={t('play.fullscreen.enter')}
                     title={t('play.fullscreen.enter')}
-                    className="gap-2"
+                    className="gap-2 max-sm:w-10 compact:h-10 rail:w-10"
                 >
                     <Maximize2 aria-hidden="true" className="size-4" />
-                    <span className="hidden sm:inline">
+                    <span className="max-sm:hidden rail:hidden">
                         {t('play.fullscreen.enter')}
                     </span>
                 </Button>

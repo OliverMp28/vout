@@ -53,11 +53,11 @@ export function CookieBanner() {
                 aria-describedby="cookie-banner-description"
                 className="fixed inset-x-3 bottom-3 z-50 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:max-w-sm"
             >
-                <div className="rounded-surface border bg-surface-2 p-5 shadow-overlay">
+                <div className="rounded-surface border bg-surface-2 p-4 shadow-overlay sm:p-5 rail:p-4">
                     <div className="flex items-start gap-3">
                         <span
                             aria-hidden="true"
-                            className="flex size-9 shrink-0 items-center justify-center rounded-control bg-surface-sunken text-muted-foreground"
+                            className="flex size-9 shrink-0 items-center justify-center rounded-control bg-surface-sunken text-muted-foreground max-sm:hidden rail:hidden"
                         >
                             <Cookie className="size-4" />
                         </span>
@@ -83,12 +83,12 @@ export function CookieBanner() {
                         </div>
                     </div>
 
-                    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    <div className="mt-3 flex flex-wrap gap-2 sm:mt-4 rail:mt-3">
                         <Button
                             type="button"
                             size="sm"
                             onClick={accept}
-                            className="sm:flex-1"
+                            className="flex-1"
                         >
                             {t('cookie.banner.accept')}
                         </Button>
@@ -97,7 +97,7 @@ export function CookieBanner() {
                             variant="outline"
                             size="sm"
                             onClick={reject}
-                            className="sm:flex-1"
+                            className="flex-1"
                         >
                             {t('cookie.banner.reject')}
                         </Button>
@@ -106,7 +106,7 @@ export function CookieBanner() {
                             variant="ghost"
                             size="sm"
                             onClick={() => setPreferencesOpen(true)}
-                            className="sm:w-full"
+                            className="max-sm:flex-1 sm:w-full rail:w-auto rail:flex-1"
                         >
                             {t('cookie.banner.preferences')}
                         </Button>

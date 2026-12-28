@@ -1,5 +1,6 @@
 /**
- * Barra lateral de la pantalla completa, al lado del juego y nunca encima:
+ * Barra de la pantalla completa, al lado del juego y nunca encima (en un
+ * móvil es la misma barra fina de la página: arriba o, tumbado, a un lado):
  * los juegos ponen sus propios botones en las esquinas (pausa, salir…) y
  * nada del portal debe taparlos. El juego se encoge un poco para dejarle
  * sitio.
@@ -38,8 +39,9 @@ export function FullscreenToolbar({
         <div
             id="play-fullscreen-toolbar"
             className={cn(
-                'flex h-full shrink-0 flex-col gap-3 border-l border-on-media/10 bg-media p-3 text-on-media',
-                'w-60',
+                'flex h-full w-60 shrink-0 flex-col gap-3 border-l border-on-media/10 bg-media p-3 text-on-media',
+                'compact:order-first compact:h-auto compact:w-full compact:flex-row compact:items-center compact:justify-between compact:gap-2 compact:border-b compact:border-l-0 compact:p-2',
+                'rail:h-full rail:w-16 rail:flex-col rail:justify-start rail:border-r rail:border-b-0',
             )}
         >
             <Button
@@ -50,10 +52,10 @@ export function FullscreenToolbar({
                 onClick={onExit}
                 aria-label={t('play.fullscreen.exit')}
                 title={t('play.fullscreen.exit')}
-                className="h-9 justify-start gap-2 rounded-lg px-3 text-on-media hover:bg-on-media/10 hover:text-on-media"
+                className="h-9 justify-start gap-2 rounded-lg px-3 text-on-media hover:bg-on-media/10 hover:text-on-media compact:h-10 rail:w-10 rail:justify-center rail:px-0"
             >
                 <Minimize2 aria-hidden="true" className="size-4" />
-                <span>{t('play.fullscreen.exit')}</span>
+                <span className="rail:hidden">{t('play.fullscreen.exit')}</span>
             </Button>
 
             <CameraStatus {...cameraStatus} />

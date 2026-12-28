@@ -35,6 +35,7 @@ import type { BreadcrumbItem, NavItem } from '@/types';
 
 type Props = {
     breadcrumbs?: BreadcrumbItem[];
+    className?: string;
 };
 
 /** Luz de la navegación: encendida (cian) en la sección actual. */
@@ -63,7 +64,7 @@ const navItemClass = (active: boolean) =>
  * su luz encendida, y a la derecha buscar, tema, idioma y la cuenta (o
  * "Entrar" para quien no ha iniciado sesión).
  */
-export function AppHeader({ breadcrumbs = [] }: Props) {
+export function AppHeader({ breadcrumbs = [], className }: Props) {
     const page = usePage();
     const { auth } = page.props;
     const getInitials = useInitials();
@@ -93,7 +94,12 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
     );
 
     return (
-        <header className="sticky top-0 z-50 w-full border-b bg-surface-1">
+        <header
+            className={cn(
+                'sticky top-0 z-50 w-full border-b bg-surface-1',
+                className,
+            )}
+        >
             <div className="mx-auto flex h-16 items-center gap-2 px-4 md:max-w-7xl md:px-6 lg:px-8">
                 {/* Menú en móvil */}
                 <div className="lg:hidden">

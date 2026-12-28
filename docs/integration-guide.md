@@ -765,7 +765,7 @@ Si el juego está en modo "Sin cuenta", o quien juega no tiene identidad que dar
 
 Si tu app tiene client OAuth, el token está emitido para ti: valida `aud` contra tu `client_id` igual que en el flujo directo, y puedes usarlo como Bearer contra `/api/v1/user/me`.
 
-Si tu juego es solo de catálogo, el token no está emitido para ti. Úsalo, como mucho, para saludar al jugador por su nombre. Si necesitas una identidad en la que puedas confiar (guardar progreso, rankings), activa las cuentas de Vout en tu app (pide las credenciales desde su ficha).
+Si tu juego es solo de catálogo, el token no está emitido para ti. Úsalo, como mucho, para saludar al jugador por su nombre. Si necesitas una identidad en la que puedas confiar (guardar progreso, rankings), registra una app con login de Vout (la que ya tienes no se puede cambiar).
 
 ### Consentimiento
 
@@ -993,6 +993,22 @@ Con el SDK, `vout.debug` vale `true` y cada mensaje del portal se escribe en la 
 - **Valida el token como cualquier otro:** firma contra el JWKS, `iss`, `aud` igual a tu `client_id` y `exp`. Hazlo en tu backend.
 - **Guarda el token en memoria.** No lo escribas en `localStorage` ni lo pongas en una URL.
 
+### Qué tamaño tiene tu juego
+
+Tu iframe no mide siempre lo mismo. Haz que tu juego se adapte a su ventana (`innerWidth` × `innerHeight`), como si se abriera solo:
+
+| Pantalla | Qué recibe tu juego |
+| :--- | :--- |
+| Ordenador | Un rectángulo 16:9, tan grande como quepa. |
+| Móvil o tablet de pie | Todo el ancho y casi todo el alto: vertical, por ejemplo 390 × 607. |
+| Móvil tumbado | Todo el alto y casi todo el ancho: apaisado, por ejemplo 676 × 360. |
+
+- **El tamaño cambia en plena partida** (al girar el móvil, al entrar en pantalla completa, al abrir el panel de control facial). El portal no recarga tu juego: escucha `resize` y recoloca.
+- **Si tu juego tiene una proporción fija,** céntralo y escálalo para que quepa entero, con el fondo que quieras alrededor.
+- **Si solo se juega apaisado,** dilo dentro de tu juego cuando la ventana sea vertical.
+- **En móvil no hay teclado.** Tu juego tiene que poder jugarse tocando la pantalla.
+- **El portal no tapa tu juego** con su barra ni con sus menús mientras se juega. Solo se ponen encima los avisos de la cámara y, si el jugador quiere verla, su miniatura abajo a la derecha.
+
 ### Lo que el iframe no te deja hacer
 
 El portal carga tu juego con `sandbox="allow-scripts allow-same-origin allow-orientation-lock"` y `allow="autoplay; fullscreen; clipboard-write; web-share"`. En la práctica:
@@ -1011,7 +1027,7 @@ El portal carga tu juego con `sandbox="allow-scripts allow-same-origin allow-ori
 Dentro del portal puede saber quién juega (`VOUT_AUTH` trae `voutId` y `username`) y recibir los gestos, pero sin un servidor no puede verificar el token ni guardar nada a nombre del jugador. Fuera del portal, "Entrar con Vout" necesita hoy un backend: Vout aún no acepta el intercambio del código desde el navegador de otro dominio (CORS). Si tu juego no guarda nada por jugador, publícalo en modo "Sin cuenta".
 
 ### ¿Puedo registrar mi app pero no usar autenticación?
-**Sí.** Al crear la app, indica que no usa cuentas de Vout: no se crea cliente OAuth. Tu juego puede estar en el catálogo (modo "Sin cuenta") y recibir gestos igual. Si más adelante quieres cuentas, pide las credenciales desde la ficha de la app.
+**Sí.** Al crear la app, indica que no usa cuentas de Vout: no se crea cliente OAuth. Tu juego puede estar en el catálogo (modo "Sin cuenta") y recibir gestos igual. Esa elección no se puede cambiar después: si más adelante quieres cuentas, registra otra app.
 
 ### ¿Puedo probar en local?
 **Sí.** Añade tu origen local (por ejemplo `http://localhost:8090`) a los orígenes permitidos y una URL de vuelta local. Ten en cuenta lo que dice "Ojo en local" sobre las cookies dentro del iframe.
@@ -1035,6 +1051,7 @@ Las apps marcadas como `is_first_party = true` no muestran el prompt de autoriza
 - [ ] Al recibir mensajes compruebas `event.origin` y `event.source`; al enviarlos pasas el origen del portal, nunca `'*'`.
 - [ ] Tu backend verifica cada token: firma con el JWKS, `iss`, `aud` igual a tu `client_id` y `exp`.
 - [ ] Guardas a cada jugador por `vout_id`, no por `sub`, `email` ni `username`.
+- [ ] Tu juego se ve entero y se juega tocando la pantalla en un móvil, de pie y tumbado.
 - [ ] El `client_secret` solo está en tu servidor.
 - [ ] El modo de cuenta y el nivel de control facial que declaras son los reales.
 

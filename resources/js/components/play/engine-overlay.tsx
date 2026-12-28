@@ -99,11 +99,11 @@ export function EngineOverlay({
             {/* Tarjeta del aviso: superficie del tema sobre la capa oscura del juego */}
             <div
                 className={cn(
-                    'pointer-events-auto relative w-full max-w-md overflow-hidden rounded-surface border bg-surface-2 p-7 text-foreground shadow-overlay',
+                    'pointer-events-auto relative w-full max-w-md overflow-hidden rounded-surface border bg-surface-2 p-7 text-foreground shadow-overlay compact:p-5',
                     'animate-in duration-300 zoom-in-95 fade-in',
                 )}
             >
-                <div className="relative flex flex-col items-center gap-4 text-center">
+                <div className="relative flex flex-col items-center gap-4 text-center compact:gap-3">
                     {kind === 'handshake' && (
                         <>
                             <IconBubble tone="primary">
